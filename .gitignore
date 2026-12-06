@@ -1,0 +1,13 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# Data: ignore all CSVs and zips except the committed input files below
+*.csv
+*.zip
+!data/covid_confirmed_usafacts.csv
+!data/covid_deaths_usafacts.csv
+!data/covid_county_population_usafacts.csv
+!data/ahrf2023.csv
