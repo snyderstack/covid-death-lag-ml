@@ -171,7 +171,7 @@ def method_agreement(targets: pd.DataFrame, days: int = AGREEMENT_DAYS) -> dict:
     }
 
 
-# ----------------------------------------------------------- Step B3: reliability
+# ----------------------------------------------------------- Step B3: split halves
 
 
 def half_case_date(cases_per100k: pd.Series, population: float,
@@ -263,20 +263,25 @@ def pair_agreement(targets: pd.DataFrame, col1: str, col2: str, usable_col: str,
                    days: int = AGREEMENT_DAYS) -> dict:
     """Agreement between two lag estimates for the rows where ``usable_col`` is True.
 
-    Returns the count, share within ``days``, median absolute difference, the
-    correlation r between the two lags, and the Spearman-Brown reliability
-    2r / (1 + r): the share of variance in a lag estimated from both parts
-    together that is repeatable signal, an approximate ceiling on model R^2.
+    Returns the number of counties compared (``n_usable_both``), how many agree
+    within ``days`` (``n_within``) and that share, the median absolute
+    difference, and the Pearson correlation ``corr`` between the two lags
+    (NaN if fewer than 3 counties).
+
+    Interpretation: poor agreement between sub-period lags for the same county
+    means the lag is not stable across sub-periods. It does not quantify the
+    measurement noise in the full-period lag, and real changes in the delay
+    over time could contribute to the disagreement.
     """
     both = targets[targets[usable_col].fillna(False).astype(bool)]
     l1, l2 = both[col1].astype(float), both[col2].astype(float)
-    r = float(np.corrcoef(l1, l2)[0, 1]) if len(both) > 2 else np.nan
+    within = int(((l1 - l2).abs() <= days).sum())
     return {
         "n_usable_both": int(len(both)),
-        "share_within": float(((l1 - l2).abs() <= days).mean()) if len(both) else np.nan,
+        "n_within": within,
+        "share_within": within / len(both) if len(both) else np.nan,
         "median_abs_diff": float((l1 - l2).abs().median()) if len(both) else np.nan,
-        "corr_halves": r,
-        "reliability": (2 * r / (1 + r)) if (r == r and r > 0) else 0.0,
+        "corr": float(np.corrcoef(l1, l2)[0, 1]) if len(both) > 2 else np.nan,
     }
 
 

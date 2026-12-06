@@ -149,7 +149,7 @@ def test_lag_at_edge_excludes_nonpositive_and_max():
     assert lag_at_edge(lags).tolist() == [True, True, True, False, False, False, True, True]
 
 
-# ---------------------------------------------------------------- Step B3: reliability
+# ---------------------------------------------------------------- Step B3: split halves
 
 from src.targets import (half_case_date, peak_sharpness, split_half_lags,  # noqa: E402
                          split_half_summary, usable_lag)
@@ -201,7 +201,7 @@ def test_sharp_peak_scores_higher_than_flat_peak():
     assert s_narrow["sharpness"] > s_broad["sharpness"] > 0
 
 
-def test_split_half_summary_and_reliability_ceiling():
+def test_split_half_summary_counts_and_correlation():
     t = pd.DataFrame({
         "lag_h1": [10, 20, 30, 40, 5],
         "lag_h2": [12, 18, 45, 41, 50],
@@ -209,10 +209,17 @@ def test_split_half_summary_and_reliability_ceiling():
     })
     s = split_half_summary(t)
     assert s["n_usable_both"] == 4
+    assert s["n_within"] == 3
     assert s["share_within"] == pytest.approx(3 / 4)
-    r = np.corrcoef([10, 20, 30, 40], [12, 18, 45, 41])[0, 1]
-    assert s["corr_halves"] == pytest.approx(r)
-    assert s["reliability"] == pytest.approx(2 * r / (1 + r))
+    assert s["corr"] == pytest.approx(np.corrcoef([10, 20, 30, 40], [12, 18, 45, 41])[0, 1])
+    assert "reliability" not in s  # no noise share or R^2 ceiling is claimed
+
+
+def test_agreement_with_no_usable_counties_is_undefined_not_zero():
+    t = pd.DataFrame({"lag_h1": [10], "lag_h2": [12], "usable_both_halves": [False]})
+    s = split_half_summary(t)
+    assert s["n_usable_both"] == 0
+    assert np.isnan(s["share_within"]) and np.isnan(s["corr"])
 
 
 # ---------------------------------------------------------------- Step E: Florida
