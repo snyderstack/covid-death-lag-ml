@@ -354,21 +354,34 @@ REQUIRED_TARGET_COLUMNS = [
 ]
 
 
-def validate_target_table(t: pd.DataFrame) -> None:
+def validate_target_table(t: pd.DataFrame, data: CountyData) -> None:
     """Raise ValueError unless ``t`` is a lag table built with the current rules.
 
-    Checks the expected columns are present (a table from an older notebook,
-    e.g. before the Florida exclusion or the wave columns, fails), FIPS are
-    unique, ``keep`` equals the current keep rule, no kept county is in an
-    excluded state, and every kept lag is in 1..MAX_LAG-1 with r >= 0.5.
+    ``data`` is the freshly loaded county data, used to derive the eligible
+    counties independently of the table. Checks:
+    - the expected columns are present (a table from an older notebook, e.g.
+      before the Florida exclusion or the wave columns, fails);
+    - FIPS are unique and equal *exactly* the counties with at least
+      ``MIN_POPULATION`` residents in ``data`` (no county dropped or added);
+    - every lag column holds whole numbers;
+    - ``keep`` equals the current keep rule, no kept county is in an excluded
+      state, and every kept lag is in 1..MAX_LAG-1 with r >= 0.5.
     """
-    cols = t.reset_index().columns if "fips" not in t.columns else t.columns
-    missing = [c for c in REQUIRED_TARGET_COLUMNS if c not in cols]
+    df = t.reset_index() if "fips" not in t.columns else t
+    missing = [c for c in REQUIRED_TARGET_COLUMNS if c not in df.columns]
     if missing:
         raise ValueError(f"lag table is missing columns {missing}; rebuild it with notebook 05")
-    df = t.reset_index() if "fips" not in t.columns else t
     if not df["fips"].is_unique:
         raise ValueError("duplicate FIPS in lag table")
+    eligible = set(data.counties.index[data.counties["population"] >= MIN_POPULATION])
+    got = set(df["fips"].astype(int))
+    if got != eligible:
+        raise ValueError(f"lag table counties differ from the eligible counties: "
+                         f"{len(eligible - got)} missing, {len(got - eligible)} extra")
+    for col in ["xcorr_lag", "lag_h1", "lag_h2", "lag_summer", "lag_winter"]:
+        v = pd.to_numeric(df[col], errors="coerce").dropna().astype(float)
+        if not (v == np.round(v)).all():
+            raise ValueError(f"{col} contains non-integer lags")
     rule = (~df["deaths_gap"].astype(bool) & ~df["low_correlation"].astype(bool)
             & ~df["lag_at_edge"].astype(bool) & ~df["state_excluded"].astype(bool))
     if not (df["keep"].astype(bool) == rule).all():
