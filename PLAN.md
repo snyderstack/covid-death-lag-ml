@@ -1,6 +1,22 @@
 # Plan
 
-## Question
+## Question (revised 2026-12-06)
+**The project is now a reliability and data-quality study of the county case-to-death lag.**
+How repeatable is a county's cross-correlation lag, how much of its variation sits at the state
+level versus the county level, and how strongly is it tied to reporting artifacts? Prediction
+from county characteristics is kept only as a confirmatory test of whether the lag is
+predictable at all, judged against its reliability ceiling.
+
+Why the question changed (both gates were set before their results were seen):
+- **Gate 1, method agreement (failed):** the cross-correlation lag and the dashboard's
+  peak-matching lag agreed within 7 days for 38.2% of the 489 kept counties (needed 50%);
+  312 of the 489 had a single matched peak pair. Reported as a limitation.
+- **Gate 2, split-half reliability (failed):** splitting the main period at each county's
+  half-of-cases date, 545 counties had a usable lag in both halves (needed 300: passed), but
+  only 34.9% agreed within 7 days (needed 50%). Correlation between half-lags r = 0.17;
+  Spearman-Brown reliability about 0.30, an approximate ceiling on any model's R^2.
+
+## Original question (before 2026-12-06)
 Can county characteristics predict the delay between a county's daily case curve and its
 daily death curve?
 
@@ -36,7 +52,20 @@ Vaccination: share fully vaccinated (only if the period starts in 2021 or later)
       This comparison will be reported as a limitation. The peak method is not modified
       further.
 
-## Stages
+## Stages (revised 2026-12-06)
+1. Done: lag targets for 5 counties (notebook 01)
+2. Done: lags for all counties, exclusions, method comparison, split-half reliability
+   (notebook 02)
+3. Exclude Florida (county death reporting stopped in early June 2021)
+4. Final reliability check: summer 2020 wave vs. winter 2020-21 wave lags, bar set in advance
+   (at least 50% of counties within 7 days). No further targets searched, whatever the result.
+5. Descriptive: lag distribution by state, state vs. county variance split, relation to
+   reporting signals (notebook 05)
+6. Confirmatory models: does any model beat the mean, judged against the reliability
+   ceiling? (notebook 06)
+7. Write-up
+
+## Original stages
 1. Estimate lag targets for 5 counties; plot them; check they look sensible
 2. Estimate lags for all counties; compare the two methods; decide which counties to keep
 3. Baseline: linear regression vs. predicting the mean, with state-grouped CV
