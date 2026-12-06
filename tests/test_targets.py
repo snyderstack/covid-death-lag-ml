@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from src.data import load_county_data
+from src.lags import lagged_pairs
 from src.peaks import matched_peaks, pair_case_death_waves, peak_lag
 from src.targets import death_reporting_gap, method_agreement
 
@@ -232,3 +233,38 @@ def test_florida_counties_are_excluded_and_others_are_not(data):
     assert not t.loc[pick[:2], "keep"].any()
     assert not t.loc[pick[2:], "state_excluded"].any()
     assert t.loc[pick[2:], "keep"].all()  # both pass every other rule
+
+
+# ---------------------------------------------------------------- Step F: two waves
+
+
+def test_wave_lags_recover_known_lag_in_each_wave():
+    from src.targets import wave_lags
+    # one wave peaking in each window: 2020-08-01 (summer) and 2021-01-01 (winter)
+    t0 = pd.Timestamp("2020-03-01")
+    peaks = [(pd.Timestamp("2020-08-01") - t0).days, (pd.Timestamp("2021-01-01") - t0).days]
+    cases = _waves(n_days=600, centers=peaks, widths=(15, 20))
+    deaths = (cases.shift(21) * 0.02).bfill()
+    w = wave_lags(cases, deaths)
+    assert w["lag_summer"] == 21 and w["lag_winter"] == 21
+    assert w["usable_summer"] and w["usable_winter"]
+
+
+def test_wave_windows_and_death_extension():
+    from src.targets import SUMMER_WAVE, WINTER_WAVE
+    assert SUMMER_WAVE == ("2020-06-01", "2020-09-30")
+    assert WINTER_WAVE == ("2020-10-01", "2021-02-28")
+    # deaths for the last winter case day at lag 59 come from 59 days after the window
+    cases = _waves(n_days=600)
+    deaths = pd.Series(np.arange(600, dtype=float), index=cases.index)
+    end = pd.Timestamp(WINTER_WAVE[1])
+    _, d = lagged_pairs(cases, deaths, 59, WINTER_WAVE[0], end, window=1)
+    assert d[-1] == deaths.loc[end + pd.Timedelta(days=59)]
+
+
+def test_quality_eligible_ignores_main_period_lag():
+    from src.targets import quality_eligible
+    t = pd.DataFrame({"deaths_gap": [False, True, False, False],
+                      "state_excluded": [False, False, True, False],
+                      "low_correlation": [True, False, False, False]})
+    assert quality_eligible(t).tolist() == [True, False, False, True]

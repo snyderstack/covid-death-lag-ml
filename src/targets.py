@@ -243,17 +243,17 @@ def add_reliability_columns(targets: pd.DataFrame, data: CountyData,
     return out
 
 
-def split_half_summary(targets: pd.DataFrame, days: int = AGREEMENT_DAYS) -> dict:
-    """Agreement between half-period lags among counties usable in both halves,
-    and the reliability ceiling it implies for any model's R^2.
+def pair_agreement(targets: pd.DataFrame, col1: str, col2: str, usable_col: str,
+                   days: int = AGREEMENT_DAYS) -> dict:
+    """Agreement between two lag estimates for the rows where ``usable_col`` is True.
 
-    ``reliability`` applies the Spearman-Brown formula 2r / (1 + r) to the
-    correlation r between the two half-period lags. It estimates the share of
-    the full-period lag's variance that is repeatable signal rather than
-    noise, so it is an approximate ceiling on the R^2 any model can reach.
+    Returns the count, share within ``days``, median absolute difference, the
+    correlation r between the two lags, and the Spearman-Brown reliability
+    2r / (1 + r): the share of variance in a lag estimated from both parts
+    together that is repeatable signal, an approximate ceiling on model R^2.
     """
-    both = targets[targets["usable_both_halves"]]
-    l1, l2 = both["lag_h1"].astype(float), both["lag_h2"].astype(float)
+    both = targets[targets[usable_col].fillna(False).astype(bool)]
+    l1, l2 = both[col1].astype(float), both[col2].astype(float)
     r = float(np.corrcoef(l1, l2)[0, 1]) if len(both) > 2 else np.nan
     return {
         "n_usable_both": int(len(both)),
@@ -262,3 +262,60 @@ def split_half_summary(targets: pd.DataFrame, days: int = AGREEMENT_DAYS) -> dic
         "corr_halves": r,
         "reliability": (2 * r / (1 + r)) if (r == r and r > 0) else 0.0,
     }
+
+
+def split_half_summary(targets: pd.DataFrame, days: int = AGREEMENT_DAYS) -> dict:
+    """Agreement between half-period lags among counties usable in both halves."""
+    return pair_agreement(targets, "lag_h1", "lag_h2", "usable_both_halves", days)
+
+
+# ----------------------------------------------------------- Step F: two waves
+
+SUMMER_WAVE = ("2020-06-01", "2020-09-30")
+WINTER_WAVE = ("2020-10-01", "2021-02-28")
+
+
+def wave_lags(cases_per100k: pd.Series, deaths_per100k: pd.Series,
+              window: int = WINDOW, min_lag: int = MIN_LAG, max_lag: int = MAX_LAG) -> dict:
+    """Lag estimated separately for the summer 2020 and winter 2020-21 waves.
+
+    Same settings as the main estimate: deaths are read up to ``max_lag`` days
+    past each window's end, and a wave's lag is usable if r >= 0.5 and
+    0 < lag < 60 (``usable_lag``).
+    """
+    out = {}
+    for name, (start, end) in [("summer", SUMMER_WAVE), ("winter", WINTER_WAVE)]:
+        lag, r = estimate_lag(cases_per100k, deaths_per100k, start, end,
+                              window=window, min_lag=min_lag, max_lag=max_lag)
+        out[f"lag_{name}"] = lag
+        out[f"r_{name}"] = r
+        out[f"usable_{name}"] = usable_lag(lag, r)
+    return out
+
+
+def quality_eligible(targets: pd.DataFrame) -> pd.Series:
+    """Counties passing the data-quality rules (no deaths gap, state not
+    excluded), regardless of their main-period lag. Primary set for Step F,
+    fixed before the wave results were computed."""
+    return ~targets["deaths_gap"] & ~targets["state_excluded"]
+
+
+def add_wave_columns(targets: pd.DataFrame, data: CountyData) -> pd.DataFrame:
+    """Add summer/winter wave lags for every quality-eligible county."""
+    out = targets.copy()
+    rows = {f: wave_lags(data.cases_per100k[f], data.deaths_per100k[f])
+            for f in out.index[quality_eligible(out)]}
+    out = out.join(pd.DataFrame.from_dict(rows, orient="index"))
+    for col in ["lag_summer", "lag_winter"]:
+        out[col] = out[col].astype("Int64")
+    for col in ["usable_summer", "usable_winter"]:
+        out[col] = out[col].astype("boolean")
+    out["usable_both_waves"] = (out["usable_summer"] & out["usable_winter"]).fillna(False).astype(bool)
+    return out
+
+
+def wave_summary(targets: pd.DataFrame, subset: pd.Series | None = None,
+                 days: int = AGREEMENT_DAYS) -> dict:
+    """Agreement between summer and winter lags (optionally within ``subset``)."""
+    t = targets if subset is None else targets[subset]
+    return pair_agreement(t, "lag_summer", "lag_winter", "usable_both_waves", days)
