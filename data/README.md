@@ -11,6 +11,18 @@ These four files are tracked in the repository:
 | `covid_county_population_usafacts.csv` | USAFacts county population |
 | `ahrf2023.csv` | HRSA Area Health Resources File, 2022–2023 |
 
+## Sources and credit
+
+- **USAFacts**, US COVID-19 cases and deaths by county (confirmed cases, deaths, and county
+  population files): https://usafacts.org/visualizations/coronavirus-covid-19-spread-map/
+  (in December 2026 this link forwards to the USAFacts COVID-19 overview page).
+- **Health Resources and Services Administration (HRSA)**, Area Health Resources Files (AHRF),
+  2022–2023 release: https://data.hrsa.gov/topics/health-workforce/ahrf (in December 2026
+  this link forwards to the HRSA Health Workforce Explorer, which hosts the AHRF).
+
+The same files feed my COVID-19 county dashboard (https://github.com/snyderstack/covid_dashboard),
+which this project extends.
+
 ## Vaccination data (not committed)
 
 The county vaccination CSV (`COVID-19_Vaccinations_in_the_United_States,County_*.csv`)
