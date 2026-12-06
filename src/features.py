@@ -10,10 +10,18 @@ so this module picks the 2020 vintage of each variable (closest to the
     pct_65plus           popn_est_ge65_20 / cens_popn_20 * 100             share aged 65+
     poverty_pct          pers_povty_pct_20                                 all ages
     log10_density        log10(popn_densty_per_squr_mi_20)                 people / sq mi
-    pcp_per_100k         phys_nf_prim_care_pc_exc_rsdt_20 / cens_popn_20   non-federal PCPs,
-                                                                          excl. residents
+    pcp_per_100k         phys_nf_prim_care_pc_exc_rsdt_20 / cens_popn_20   non-federal,
+                                                                          patient-care primary
+                                                                          care physicians,
+                                                                          excl. hospital
+                                                                          residents (*)
     uninsured_pct_lt65   pers_noins_lt65_pct_20                            AHRF has under-65 only
     beds_per_100k        hosp_beds_20 / cens_popn_20                       all hospital beds
+
+(*) The independent review (reviews/independent_review.md, section C) reports
+that the AHRF technical dictionary also excludes physicians aged 75 and over
+from this field. The dictionary is not in this repository, so that detail
+has not been checked here.
 
 Density is log-transformed because it spans four orders of magnitude; a raw
 value would let a handful of cities dominate a linear model.

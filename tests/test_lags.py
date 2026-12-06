@@ -179,3 +179,10 @@ def test_exact_real_ties_return_earliest_lag_at_any_scale(fips, expected, scale)
     d = data.deaths_per100k[fips] * scale
     lag, _ = estimate_lag(c, d, "2020-06-01", "2020-09-30", min_lag=-14, max_lag=60)
     assert lag == expected
+
+
+@pytest.mark.parametrize("window, left, right", [(7, 3, 3), (14, 7, 6), (1, 0, 0)])
+def test_smoothing_missing_days_at_each_edge(window, left, right):
+    s = smooth(pd.Series(np.ones(40)), window)
+    assert int(s.iloc[:20].isna().sum()) == left
+    assert int(s.iloc[20:].isna().sum()) == right

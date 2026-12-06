@@ -26,12 +26,14 @@ TRANSFORMS = (None, "log1p")
 def smooth(series: pd.Series, window: int = 7) -> pd.Series:
     """Centered moving average over ``window`` days.
 
-    ``window=1`` returns the series unchanged. The first and last
-    ``window // 2`` values are NaN because a full window is not available.
+    ``window=1`` returns the series unchanged. Days without a full window are
+    NaN: for an odd window, ``window // 2`` days at each end (3 and 3 for 7
+    days); for an even window the window cannot be exactly centered, pandas
+    puts the extra day on the left, and there are ``window // 2`` NaN days at
+    the start and ``window // 2 - 1`` at the end (7 and 6 for 14 days).
     A centered window keeps peaks at the right date (a trailing window would
-    push both curves about window/2 days later). An even window cannot be
-    exactly centered; pandas puts the extra day on the left. Cases and deaths
-    are smoothed the same way, so this half-day offset cancels in the lag.
+    push both curves about window/2 days later). Cases and deaths are smoothed
+    the same way, so the half-day offset of an even window cancels in the lag.
     """
     if window < 1:
         raise ValueError("window must be >= 1")
