@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from src.data import CountyData, correction_flags
-from src.lags import estimate_lag
+from src.lags import cross_correlation, estimate_lag
 from src.peaks import peak_lag
 
 # Decisions recorded in PLAN.md
@@ -150,4 +150,106 @@ def method_agreement(targets: pd.DataFrame, days: int = AGREEMENT_DAYS) -> dict:
         "median_abs_diff": float(diff[has_both].median()) if has_both.any() else np.nan,
         "share_within": float((diff <= days).sum() / len(kept)) if len(kept) else np.nan,
         "share_within_matched": float((diff[has_both] <= days).mean()) if has_both.any() else np.nan,
+    }
+
+
+# ----------------------------------------------------------- Step B3: reliability
+
+
+def half_case_date(cases_per100k: pd.Series, start=PERIOD_START, end=PERIOD_END) -> pd.Timestamp:
+    """First date in [start, end] by which at least half of the period's cases
+    had been reported."""
+    c = cases_per100k.loc[start:end]
+    cum = c.cumsum()
+    return cum.index[np.argmax(cum.to_numpy() >= cum.iloc[-1] / 2)]
+
+
+def usable_lag(lag, r, min_r: float = MIN_CORRELATION, max_lag: int = MAX_LAG) -> bool:
+    """A lag estimate passes the same rules as the main target:
+    correlation >= 0.5 and 0 < lag < 60. (Fixed before split-half results were seen.)"""
+    return lag is not None and not pd.isna(r) and r >= min_r and 0 < lag < max_lag
+
+
+def split_half_lags(cases_per100k: pd.Series, deaths_per100k: pd.Series,
+                    start=PERIOD_START, end=PERIOD_END, window: int = WINDOW,
+                    min_lag: int = MIN_LAG, max_lag: int = MAX_LAG) -> dict:
+    """Estimate the lag separately in each half of the period.
+
+    The period is split at the date by which half of the county's cases had
+    occurred: half 1 is [start, split], half 2 is [split + 1 day, end]. Each
+    half uses the same settings as the main estimate, including reading deaths
+    up to ``max_lag`` days past that half's end (so half 1's deaths overlap
+    the start of half 2).
+    """
+    split = half_case_date(cases_per100k, start, end)
+    h2_start = split + pd.Timedelta(days=1)
+    kw = dict(window=window, min_lag=min_lag, max_lag=max_lag)
+    lag1, r1 = estimate_lag(cases_per100k, deaths_per100k, start, split, **kw)
+    lag2, r2 = estimate_lag(cases_per100k, deaths_per100k, h2_start, end, **kw)
+    return {
+        "split_date": split.date().isoformat(),
+        "lag_h1": lag1, "r_h1": r1, "lag_h2": lag2, "r_h2": r2,
+        "usable_h1": usable_lag(lag1, r1), "usable_h2": usable_lag(lag2, r2),
+    }
+
+
+def peak_sharpness(cases_per100k: pd.Series, deaths_per100k: pd.Series, best_lag,
+                   start=PERIOD_START, end=PERIOD_END, window: int = WINDOW,
+                   offset: int = 7) -> dict:
+    """How sharply peaked the cross-correlation curve is at the best lag.
+
+    ``drop_minus`` = r(best) - r(best - 7) and ``drop_plus`` = r(best) - r(best + 7);
+    ``sharpness`` is their mean. Near 0 means a flat top (many lags fit about
+    equally well); larger means a well-defined lag. The two neighbours are
+    computed even if they fall outside the -14..60 search range.
+    """
+    if best_lag is None or pd.isna(best_lag):
+        return {"drop_minus7": np.nan, "drop_plus7": np.nan, "sharpness": np.nan}
+    best_lag = int(best_lag)
+    cc = cross_correlation(cases_per100k, deaths_per100k, start, end, window,
+                           best_lag - offset, best_lag + offset)
+    minus = cc.loc[best_lag] - cc.loc[best_lag - offset]
+    plus = cc.loc[best_lag] - cc.loc[best_lag + offset]
+    return {"drop_minus7": float(minus), "drop_plus7": float(plus),
+            "sharpness": float(np.nanmean([minus, plus]))}
+
+
+def add_reliability_columns(targets: pd.DataFrame, data: CountyData,
+                            start=PERIOD_START, end=PERIOD_END) -> pd.DataFrame:
+    """Add peak sharpness (all counties) and split-half lags (kept counties)."""
+    out = targets.copy()
+    sharp, halves = {}, {}
+    for fips in out.index:
+        c, d = data.cases_per100k[fips], data.deaths_per100k[fips]
+        sharp[fips] = peak_sharpness(c, d, out.loc[fips, "xcorr_lag"], start, end)
+        if out.loc[fips, "keep"]:
+            halves[fips] = split_half_lags(c, d, start, end)
+    out = out.join(pd.DataFrame.from_dict(sharp, orient="index"))
+    out = out.join(pd.DataFrame.from_dict(halves, orient="index"))
+    for col in ["lag_h1", "lag_h2"]:
+        out[col] = out[col].astype("Int64")
+    for col in ["usable_h1", "usable_h2"]:
+        out[col] = out[col].astype("boolean")
+    out["usable_both_halves"] = (out["usable_h1"] & out["usable_h2"]).fillna(False).astype(bool)
+    return out
+
+
+def split_half_summary(targets: pd.DataFrame, days: int = AGREEMENT_DAYS) -> dict:
+    """Agreement between half-period lags among counties usable in both halves,
+    and the reliability ceiling it implies for any model's R^2.
+
+    ``reliability`` applies the Spearman-Brown formula 2r / (1 + r) to the
+    correlation r between the two half-period lags. It estimates the share of
+    the full-period lag's variance that is repeatable signal rather than
+    noise, so it is an approximate ceiling on the R^2 any model can reach.
+    """
+    both = targets[targets["usable_both_halves"]]
+    l1, l2 = both["lag_h1"].astype(float), both["lag_h2"].astype(float)
+    r = float(np.corrcoef(l1, l2)[0, 1]) if len(both) > 2 else np.nan
+    return {
+        "n_usable_both": int(len(both)),
+        "share_within": float(((l1 - l2).abs() <= days).mean()) if len(both) else np.nan,
+        "median_abs_diff": float((l1 - l2).abs().median()) if len(both) else np.nan,
+        "corr_halves": r,
+        "reliability": (2 * r / (1 + r)) if (r == r and r > 0) else 0.0,
     }

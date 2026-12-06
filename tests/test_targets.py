@@ -145,3 +145,69 @@ def test_lag_at_edge_excludes_nonpositive_and_max():
     from src.targets import lag_at_edge
     lags = pd.Series([-14, -1, 0, 1, 30, 59, 60, None], dtype="Int64")
     assert lag_at_edge(lags).tolist() == [True, True, True, False, False, False, True, True]
+
+
+# ---------------------------------------------------------------- Step B3: reliability
+
+from src.targets import (half_case_date, peak_sharpness, split_half_lags,  # noqa: E402
+                         split_half_summary, usable_lag)
+
+
+def _waves(n_days=500, centers=(120, 330), widths=(20, 30), start="2020-03-01"):
+    t = np.arange(n_days)
+    v = sum(60 * np.exp(-0.5 * ((t - c) / w) ** 2) for c, w in zip(centers, widths))
+    return pd.Series(v + 0.5, index=pd.date_range(start, periods=n_days))
+
+
+def test_half_case_date_with_constant_cases_is_the_midpoint():
+    cases = _series([10.0] * 100)  # 100 days from 2020-06-01
+    split = half_case_date(cases, cases.index[0], cases.index[-1])
+    assert split == cases.index[49]  # day 50 of 100 reaches exactly half
+
+
+def test_half_case_date_follows_the_cases_not_the_calendar():
+    # total 500; after day index 71 the running total is 50 + 22*9 = 248, after
+    # index 72 it is 257, so half (250) is first reached at index 72.
+    cases = _series([1.0] * 50 + [9.0] * 50)
+    split = half_case_date(cases, cases.index[0], cases.index[-1])
+    assert split == cases.index[72]
+
+
+def test_split_halves_each_recover_a_known_lag():
+    cases = _waves()
+    deaths = (cases.shift(14) * 0.02).bfill()
+    res = split_half_lags(cases, deaths, "2020-05-01", "2021-03-01")
+    assert res["lag_h1"] == 14 and res["lag_h2"] == 14
+    assert res["usable_h1"] and res["usable_h2"]
+
+
+def test_usable_lag_rules():
+    assert usable_lag(14, 0.8)
+    assert not usable_lag(14, 0.49)   # correlation rule
+    assert not usable_lag(0, 0.9)     # edge rule
+    assert not usable_lag(60, 0.9)
+    assert not usable_lag(None, np.nan)
+
+
+def test_sharp_peak_scores_higher_than_flat_peak():
+    narrow = _waves(widths=(5, 6))
+    broad = _waves(widths=(60, 70))
+    s_narrow = peak_sharpness(narrow, (narrow.shift(14) * 0.02).bfill(), 14,
+                              "2020-05-01", "2021-03-01")
+    s_broad = peak_sharpness(broad, (broad.shift(14) * 0.02).bfill(), 14,
+                             "2020-05-01", "2021-03-01")
+    assert s_narrow["sharpness"] > s_broad["sharpness"] > 0
+
+
+def test_split_half_summary_and_reliability_ceiling():
+    t = pd.DataFrame({
+        "lag_h1": [10, 20, 30, 40, 5],
+        "lag_h2": [12, 18, 45, 41, 50],
+        "usable_both_halves": [True, True, True, True, False],
+    })
+    s = split_half_summary(t)
+    assert s["n_usable_both"] == 4
+    assert s["share_within"] == pytest.approx(3 / 4)
+    r = np.corrcoef([10, 20, 30, 40], [12, 18, 45, 41])[0, 1]
+    assert s["corr_halves"] == pytest.approx(r)
+    assert s["reliability"] == pytest.approx(2 * r / (1 + r))
