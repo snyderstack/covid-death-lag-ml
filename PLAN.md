@@ -26,6 +26,8 @@ Vaccination: share fully vaccinated (only if the period starts in 2021 or later)
 - [x] Lag search -14 to 60 days (was 0-60); drop counties whose best lag is <= 0 or equals 60;
       drop counties whose best correlation is below 0.5; repeat the estimate on log(1+x) as a
       sensitivity check
+- [x] Deaths "stop or go flat" (county excluded): 60 or more consecutive days of zero new deaths
+      during which the county reported at least 500 cases, within the analysis window
 - [x] Cross-validation grouped by state, so no state appears in both training and test folds
 - [x] Fixed random seed: 42
 - [x] Target: the cross-correlation lag. The Stage 2 gate comparing it with the dashboard's

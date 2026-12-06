@@ -65,33 +65,43 @@ def _series(values, start="2020-06-01"):
 
 
 def test_deaths_that_stop_while_cases_continue_are_flagged():
-    # 100,000 people: per-100k equals counts. 50 cases/day throughout; 1 death
-    # per day for 60 days, then deaths stop for 60 days.
-    cases = _series([50.0] * 120)
-    deaths = _series([1.0] * 60 + [0.0] * 60)
+    # 100,000 people: per-100k equals counts. 50 cases/day; deaths stop after
+    # day 60 for 70 days, during which 70 * 50 = 3,500 cases are reported.
+    cases = _series([50.0] * 130)
+    deaths = _series([1.0] * 60 + [0.0] * 70)
     g = death_reporting_gap(cases, deaths, 100_000, cases.index[0], cases.index[-1])
     assert g["deaths_gap"]
+    assert g["longest_zero_death_run"] == 70
+    assert g["cases_in_gap"] == pytest.approx(3500)
+
+
+def test_long_quiet_spell_with_few_cases_is_not_flagged():
+    # 90 days without deaths, but only 5 cases/day -> 450 cases (< 500).
+    cases = _series([5.0] * 100)
+    deaths = _series([1.0] * 10 + [0.0] * 90)
+    g = death_reporting_gap(cases, deaths, 100_000, cases.index[0], cases.index[-1])
+    assert g["longest_zero_death_run"] == 90
+    assert not g["deaths_gap"]
+
+
+def test_zero_run_shorter_than_60_days_is_not_flagged():
+    # 59 zero-death days with 100 cases/day (5,900 cases): too short to count.
+    cases = _series([100.0] * 120)
+    deaths = _series([1.0] * 61 + [0.0] * 59)
+    g = death_reporting_gap(cases, deaths, 100_000, cases.index[0], cases.index[-1])
+    assert g["longest_zero_death_run"] == 59
+    assert not g["deaths_gap"]
+
+
+def test_gap_threshold_is_exactly_500_cases_and_60_days():
+    # Exactly 60 days and exactly 500 cases (population scaling: 200,000
+    # people, so a per-100k value of 500/60/2 per day is 500/60 cases/day).
+    per_day = 500 / 60 / 2
+    cases = _series([per_day] * 70)
+    deaths = _series([1.0] * 10 + [0.0] * 60)
+    g = death_reporting_gap(cases, deaths, 200_000, cases.index[0], cases.index[-1])
     assert g["longest_zero_death_run"] == 60
-
-
-def test_quiet_small_county_is_not_flagged():
-    # 2 cases/day and a death every ~25 days: weeks with no deaths are expected.
-    cases = _series([2.0] * 120)
-    d = [0.0] * 120
-    for i in (10, 35, 60, 85, 110):
-        d[i] = 1.0
-    deaths = _series(d)
-    g = death_reporting_gap(cases, deaths, 100_000, cases.index[0], cases.index[-1])
-    assert not g["deaths_gap"]
-
-
-def test_short_zero_runs_are_not_flagged():
-    # Weekly batch reporting: deaths only every 7th day. No run reaches 21 days.
-    cases = _series([50.0] * 120)
-    deaths = _series([7.0 if i % 7 == 6 else 0.0 for i in range(120)])
-    g = death_reporting_gap(cases, deaths, 100_000, cases.index[0], cases.index[-1])
-    assert not g["deaths_gap"]
-    assert g["longest_zero_death_run"] == 6
+    assert g["deaths_gap"]
 
 
 # ---------------------------------------------------------------- method agreement
@@ -119,12 +129,13 @@ def test_lag_targets_file_has_one_row_per_eligible_county(data):
     assert t["fips"].is_unique
     eligible = set(data.counties.index[data.counties["population"] >= 50_000])
     assert set(t["fips"]) == eligible
-    for col in ["xcorr_lag", "xcorr_r", "peak_lag", "deaths_gap",
-                "many_corrections", "low_correlation", "keep"]:
+    for col in ["xcorr_lag", "xcorr_r", "peak_lag", "deaths_gap", "many_corrections",
+                "low_correlation", "lag_at_edge", "keep"]:
         assert col in t.columns
     kept = t[t["keep"]]
     assert (kept["xcorr_r"] >= 0.5).all()
     assert not kept["deaths_gap"].any()
+    assert ((kept["xcorr_lag"] > 0) & (kept["xcorr_lag"] < 60)).all()
 
 
 # ---------------------------------------------------------------- Step B2: lag edges

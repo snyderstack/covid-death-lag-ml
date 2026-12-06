@@ -28,11 +28,10 @@ WINDOW = 7
 SENSITIVITY_WINDOW = 14
 AGREEMENT_DAYS = 7
 
-# TEMPORARY: rule for "deaths stop or go flat" (see death_reporting_gap).
-GAP_MIN_DAYS = 21
-GAP_CASE_LAG = 14
-GAP_MIN_EXPECTED_DEATHS = 5.0
-
+# PLAN.md: deaths "stop or go flat" = at least GAP_MIN_DAYS consecutive days with
+# zero new deaths, during which the county reported at least GAP_MIN_CASES cases.
+GAP_MIN_DAYS = 60
+GAP_MIN_CASES = 500
 
 def analysis_window(start=PERIOD_START, end=PERIOD_END, max_lag=MAX_LAG):
     """Death dates used by the lag estimate for case days [start, end]:
@@ -43,49 +42,42 @@ def analysis_window(start=PERIOD_START, end=PERIOD_END, max_lag=MAX_LAG):
 
 def death_reporting_gap(cases_per100k: pd.Series, deaths_per100k: pd.Series,
                         population: float, start, end,
-                        min_days: int = GAP_MIN_DAYS, case_lag: int = GAP_CASE_LAG,
-                        min_expected: float = GAP_MIN_EXPECTED_DEATHS) -> dict:
+                        min_days: int = GAP_MIN_DAYS,
+                        min_cases: float = GAP_MIN_CASES) -> dict:
     """Does a county's death reporting stop or go flat between start and end?
 
-    A "flat stretch" is a run of at least ``min_days`` consecutive days with
-    zero new deaths. It is a reporting problem, not just a quiet spell, when
-    the county's own case-fatality ratio over [start, end] predicts at least
-    ``min_expected`` deaths during the run from the cases reported
-    ``case_lag`` days earlier. (With 5 expected and 0 observed, a Poisson
-    process gives probability exp(-5), about 0.7%.) A small county with few
-    cases is therefore not flagged for having weeks without deaths.
+    Flagged when there is a run of at least ``min_days`` consecutive days with
+    zero new deaths, during which the county reported at least ``min_cases``
+    new cases (counted on the same days). Runs are measured inside
+    [start, end] only.
 
-    Returns dict with ``deaths_gap`` (bool), ``longest_zero_death_run``
-    (days), and ``max_expected_in_gap`` (expected deaths in the worst run).
+    Returns dict with ``deaths_gap`` (bool), ``longest_zero_death_run`` (days)
+    and ``cases_in_gap`` (cases reported during the qualifying run with the
+    most cases; 0 if no run is long enough).
     """
     start, end = pd.Timestamp(start), pd.Timestamp(end)
     to_count = population / 100_000
-    deaths = deaths_per100k.loc[start:end] * to_count
-    cases_all = cases_per100k * to_count
-    cases = cases_all.loc[start:end]
-    total_cases = cases.sum()
-    cfr = deaths.sum() / total_cases if total_cases > 0 else 0.0
-    lagged_cases = cases_all.shift(case_lag).loc[start:end].fillna(0).to_numpy()
+    deaths = deaths_per100k.loc[start:end].to_numpy()
+    cases = (cases_per100k.loc[start:end] * to_count).to_numpy()
 
-    zero = (deaths.to_numpy() == 0)
-    longest, worst_expected = 0, 0.0
+    zero = deaths == 0
+    longest, most_cases = 0, 0.0
     i, n = 0, len(zero)
     while i < n:
         if zero[i]:
             j = i
             while j < n and zero[j]:
                 j += 1
-            run = j - i
-            longest = max(longest, run)
-            if run >= min_days:
-                worst_expected = max(worst_expected, cfr * lagged_cases[i:j].sum())
+            longest = max(longest, j - i)
+            if j - i >= min_days:
+                most_cases = max(most_cases, float(cases[i:j].sum()))
             i = j
         else:
             i += 1
     return {
-        "deaths_gap": bool(worst_expected >= min_expected),
+        "deaths_gap": bool(most_cases >= min_cases),
         "longest_zero_death_run": int(longest),
-        "max_expected_in_gap": float(worst_expected),
+        "cases_in_gap": round(most_cases, 1),
     }
 
 
@@ -96,7 +88,7 @@ def build_lag_targets(data: CountyData, start=PERIOD_START, end=PERIOD_END,
     Columns: fips (index), name, state, population, xcorr_lag, xcorr_r,
     xcorr_lag_w14, xcorr_r_w14, xcorr_lag_log, xcorr_r_log, peak_lag,
     peak_pairs, neg_case_days, neg_death_days, many_corrections, deaths_gap,
-    longest_zero_death_run, max_expected_in_gap, low_correlation, lag_at_edge,
+    longest_zero_death_run, cases_in_gap, low_correlation, lag_at_edge,
     keep.
     """
     counties = data.counties[data.counties["population"] >= min_population]
