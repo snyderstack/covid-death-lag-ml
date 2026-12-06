@@ -1,0 +1,167 @@
+"""Load USAFacts county COVID-19 data and turn it into daily rates per 100,000.
+
+USAFacts publishes *cumulative* counts in "wide" format: one row per county, one
+column per date. This module
+
+1. reads the case, death, and population CSVs from ``data/``,
+2. matches the three files on county FIPS code (never on county name, because
+   names repeat across states, e.g. Adams County PA and Adams County IL),
+3. differences the cumulative counts into daily new counts,
+4. sets negative daily values (data corrections) to zero and counts how many
+   such days each county had, and
+5. divides by population to get daily new cases and deaths per 100,000.
+
+Output tables are "long in time": rows are dates, columns are FIPS codes.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import pandas as pd
+
+CASES_FILE = "covid_confirmed_usafacts.csv"
+DEATHS_FILE = "covid_deaths_usafacts.csv"
+POPULATION_FILE = "covid_county_population_usafacts.csv"
+
+ID_COLUMNS = ["countyFIPS", "County Name", "State", "StateFIPS"]
+PER = 100_000
+
+
+@dataclass
+class CountyData:
+    """Daily per-100k series for every matched county.
+
+    Attributes
+    ----------
+    cases_per100k, deaths_per100k :
+        DataFrames indexed by date (DatetimeIndex), one column per county FIPS
+        (int). Both have exactly the same rows and columns.
+    counties :
+        One row per county, indexed by FIPS, with columns ``name``, ``state``,
+        ``population``, ``neg_case_days``, ``neg_death_days``. The last two
+        count the days on which the cumulative count went *down* (a correction)
+        and the daily value was therefore set to zero.
+    """
+
+    cases_per100k: pd.DataFrame
+    deaths_per100k: pd.DataFrame
+    counties: pd.DataFrame
+
+    def fips(self, name: str, state: str) -> int:
+        """Look up a county's FIPS code from its name and two-letter state code.
+
+        ``name`` may include or omit the word "County" ("Cook" or "Cook County").
+        Raises ``KeyError`` unless exactly one county matches.
+        """
+        target = name.strip().lower()
+        names = self.counties["name"].str.lower()
+        in_state = self.counties["state"] == state.upper()
+        hits = self.counties.index[
+            in_state & ((names == target) | (names == f"{target} county"))
+        ]
+        if len(hits) != 1:
+            raise KeyError(f"{len(hits)} counties match {name!r}, {state!r}")
+        return int(hits[0])
+
+
+def read_usafacts(data_dir: str | Path = "data"):
+    """Read the three raw USAFacts CSVs and return them unchanged (as DataFrames)."""
+    data_dir = Path(data_dir)
+    cases = pd.read_csv(data_dir / CASES_FILE)
+    deaths = pd.read_csv(data_dir / DEATHS_FILE)
+    # The population file starts with a byte-order mark; utf-8-sig strips it.
+    population = pd.read_csv(data_dir / POPULATION_FILE, encoding="utf-8-sig")
+    return cases, deaths, population
+
+
+def _wide_to_time_by_fips(wide: pd.DataFrame) -> pd.DataFrame:
+    """Wide USAFacts table -> DataFrame with dates as rows and FIPS as columns."""
+    out = wide.set_index("countyFIPS").drop(
+        columns=[c for c in ID_COLUMNS if c != "countyFIPS"]
+    )
+    out = out.T
+    out.index = pd.to_datetime(out.index)
+    out.index.name = "date"
+    out.columns.name = "fips"
+    return out
+
+
+def daily_from_cumulative(cumulative: pd.DataFrame):
+    """Turn cumulative counts into daily new counts.
+
+    ``cumulative`` has dates as rows and counties as columns. The first day's
+    daily value is its cumulative value (everything reported "so far").
+
+    Returns
+    -------
+    daily : DataFrame, same shape, with negative values set to zero.
+    negative_days : Series, number of days per county that were negative before
+        being set to zero.
+    """
+    daily = cumulative.diff()
+    daily.iloc[0] = cumulative.iloc[0]
+    negative = daily < 0
+    negative_days = negative.sum().astype(int)
+    # TEMPORARY: a negative day is a correction of earlier over-counting. Setting
+    # it to zero is the simplest fix, but it means the daily values no longer add
+    # up to the final cumulative total (they over-count by the size of the
+    # corrections). See "Open questions for Caden" in HANDOFF.md.
+    daily = daily.mask(negative, 0)
+    return daily, negative_days
+
+
+def build_county_data(
+    cases: pd.DataFrame, deaths: pd.DataFrame, population: pd.DataFrame
+) -> CountyData:
+    """Match the three raw tables on FIPS and compute daily per-100k rates.
+
+    A county is kept if it appears in all three tables, has a non-zero FIPS,
+    and has a population above zero. FIPS 0 rows are USAFacts' "Statewide
+    Unallocated" buckets (cases not assigned to a county); they have no
+    population, so a per-capita rate is undefined for them.
+    """
+    for label, df in [("cases", cases), ("deaths", deaths), ("population", population)]:
+        real = df.loc[df["countyFIPS"] != 0, "countyFIPS"]
+        if real.duplicated().any():
+            dups = sorted(real[real.duplicated()].unique())
+            raise ValueError(f"duplicate FIPS in {label} table: {dups[:10]}")
+
+    date_cols_cases = [c for c in cases.columns if c not in ID_COLUMNS]
+    date_cols_deaths = [c for c in deaths.columns if c not in ID_COLUMNS]
+    if date_cols_cases != date_cols_deaths:
+        raise ValueError("case and death files have different date columns")
+
+    pop = population.set_index("countyFIPS")["population"]
+    keep = (
+        set(cases["countyFIPS"]) & set(deaths["countyFIPS"]) & set(pop[pop > 0].index)
+    ) - {0}
+    keep = sorted(keep)
+
+    cum_cases = _wide_to_time_by_fips(cases)[keep]
+    cum_deaths = _wide_to_time_by_fips(deaths)[keep]
+    daily_cases, neg_cases = daily_from_cumulative(cum_cases)
+    daily_deaths, neg_deaths = daily_from_cumulative(cum_deaths)
+
+    pop_keep = pop.loc[keep]
+    cases_per100k = daily_cases / pop_keep * PER  # divides each column by its population
+    deaths_per100k = daily_deaths / pop_keep * PER
+
+    meta = cases.set_index("countyFIPS").loc[keep, ["County Name", "State"]]
+    counties = pd.DataFrame(
+        {
+            "name": meta["County Name"].str.strip(),
+            "state": meta["State"].str.strip(),
+            "population": pop_keep,
+            "neg_case_days": neg_cases,
+            "neg_death_days": neg_deaths,
+        }
+    )
+    counties.index.name = "fips"
+    return CountyData(cases_per100k, deaths_per100k, counties)
+
+
+def load_county_data(data_dir: str | Path = "data") -> CountyData:
+    """Read the USAFacts files from ``data_dir`` and return a :class:`CountyData`."""
+    return build_county_data(*read_usafacts(data_dir))
