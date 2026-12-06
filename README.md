@@ -1,7 +1,7 @@
 # covid-death-lag-ml
-How reliably can the delay between a U.S. county's COVID-19 case curve and its death curve be
-measured, and is it predictable from county characteristics? A reliability and data-quality
-study using scikit-learn. Extension of my physics senior thesis at Gettysburg College.
+How stable is the measured delay between a U.S. county's COVID-19 case curve and its death
+curve, and is it predictable from county characteristics? A reliability and data-quality study
+using scikit-learn. Extension of my physics senior thesis at Gettysburg College.
 
 Data come from my COVID-19 county dashboard: https://github.com/snyderstack/covid_dashboard
 
@@ -12,70 +12,90 @@ the question, decisions, and progress, and `HANDOFF.md` for the log of each work
 
 **Question.** For each county with at least 50,000 residents, we estimated the case-to-death lag:
 the shift (in days) that best lines up smoothed daily deaths with smoothed daily cases
-(cross-correlation, main period June 2020 to May 2021). The project began by asking whether
-county characteristics predict this lag. It became a study of **whether the lag can be measured
-reliably in the first place**, because the checks below said it largely can't.
+(cross-correlation, main period June 2020 to May 2021, lags −14 to 60 days). The project began by
+asking whether county characteristics predict this lag. It became a study of **whether the lag
+is a stable, repeatable measurement**, because the checks below said it largely isn't.
 
-**1. The county lag is not a repeatable measurement.** Three checks, each with a bar set before
-its result was seen (at least 50% of counties agreeing within 7 days):
+**1. Lags for the same county don't agree across sub-periods or methods.** Final rules: 677
+counties kept after quality rules (Florida excluded because its county death reporting stopped
+in early June 2021). A county is compared in the half and wave rows only if both of its
+sub-period lags are usable (correlation ≥ 0.5, lag 1–59 days). In the peak-matching rows,
+counties without a peak-method lag either count as disagreeing or are left out, as labeled.
 
-| Check | Counties compared | Agree within 7 days | Correlation | Reliability* |
-|---|---|---|---|---|
-| Same period, independent method (dashboard's wave-peak matching) | 489 | 38.2% | 0.46 | n/a |
-| Same method, first vs. second half of the period | 545 | 34.9% | 0.17 | 0.30 |
-| Same method, summer 2020 wave vs. winter 2020–21 wave | 358 | 34.9% | 0.13 | 0.23 |
+| Comparison (final rules) | Agree within 7 days / compared | Share | Correlation |
+|---|---|---|---|
+| Peak matching vs. cross-correlation, all kept counties | 256 / 677 | 37.8% | 0.44 (614 with both) |
+| Peak matching vs. cross-correlation, counties with a peak lag | 256 / 614 | 41.7% | 0.44 |
+| First half vs. second half of the period (kept counties) | 178 / 518 | 34.4% | 0.17 |
+| Summer 2020 wave vs. winter 2020–21 wave (874 quality-eligible counties) | 125 / 358 | 34.9% | 0.13 |
 
-\*Spearman–Brown reliability, 2r / (1 + r): roughly the share of the lag's variation across
-counties that is repeatable signal rather than noise. It is also an approximate ceiling on the
-R² any model can reach. For the peak-matching comparison, counties with no peak-method lag
-count as not agreeing, and the correlation uses the 436 counties that had both lags; 312 of
-the 489 had only one matched pair of peaks, so that check is weak on both sides.
+*Historical gate numbers, under earlier rules (kept for the record):* peak-method gate (lags
+0–60, older gap rule, Florida included) 187 / 489 kept counties = 38.2% (187 / 436 with a peak
+lag = 42.9%); split-half gate (Florida included) 190 / 545 = 34.9%. Each gate needed 50%; the
+summer-vs-winter check, with its bar recorded in `PLAN.md` beforehand, also needed 50%.
 
-**2. What repeats is mostly state-level.** Among the 677 counties kept after quality rules
-(Florida excluded because its county death reporting stopped in early June 2021), the median
-lag is 19 days (middle half: 12–27). About **44%** of the variance in lags lies between states
-(intraclass correlation 0.44, 95% CI 0.25–0.56, from resampling whole states). State averages
-are partly repeatable across the two halves of the period (r = 0.34), while a county's
-deviation from its state's average is not (r = 0.06). State medians range from about 8–10 days
-(Texas, New York) to about 37–41 days (Alabama, Virginia). Counties with more reporting
-corrections have longer lags across states (Spearman ρ = 0.27, CI 0.10–0.38) but not within a
-state (ρ = 0.00). That pattern is consistent with state reporting practice shaping the measured
-lag, but this study doesn't establish it.
+What this means: **the lag is not stable across sub-periods**, and it agrees only loosely with a
+second method applied to the same data (which is a consistency check, not an independent repeat
+measurement). This does *not* quantify how much noise is in the full-period lag, and real
+changes in the delay over time could contribute to the disagreement.
 
-**3. No model predicted the lag better than the average.** Six county features (share aged
-65+, poverty, population density, primary care physicians, uninsured rate, hospital beds),
-5-fold cross-validation grouped by state, so each model is scored only on states it never saw:
+**2. The measured lag clusters by state.** Among the 677 kept counties, the median lag is 19
+days (middle half 12–27). About **44%** of the variance in the measured lag lies between states
+(intraclass correlation 0.44, 95% CI 0.25–0.56, resampling whole states). State medians range
+from 6 days (Wyoming, 1 county) to 57 days (Delaware, 3 counties); among states with at least 3
+kept counties, from 8 (Texas, 41) to 57 (Delaware, 3). Errors shared within a state, such as a
+reporting convention, count toward the state share, so this establishes clustering of the
+*measured* lag, not of the true delay.
 
-| Model | R² (out of fold) | MAE (days) |
-|---|---|---|
-| Predict the training mean | −0.03 | 9.9 |
-| Linear regression | −0.17 | 10.3 |
-| Random forest (tuned in nested folds) | −0.08 | 10.1 |
-| Gradient boosting (tuned in nested folds) | −0.08 | 10.1 |
-| *Reliability ceiling* | *about 0.30 (0.23 from waves)* | |
+Relation to a simple reporting signal (distinct dates with a negative case or death
+correction): across counties ρ = 0.27 (CI 0.10–0.39); within states ρ = 0.00 (CI −0.09–0.09);
+across the 49 state means ρ = 0.24 (CI −0.03 to 0.48). The state-level estimate is compatible
+with no association as well as a moderate one. Whether state reporting practice drives the
+clustering isn't established here.
 
-These models test *whether* the lag is predictable, not how well it can be predicted. With
-these data and features, no predictability was detected.
+**3. No model predicted the lag better than the average.** Six county features (share aged 65+,
+poverty, log population density, non-federal patient-care primary care physicians per 100k,
+uninsured rate under 65, hospital beds per 100k). 5-fold cross-validation grouped by state, so
+each model is scored only on states it never saw:
+
+| Model | R² (pooled out of fold) | MAE (days) | Folds with lower MAE than the mean |
+|---|---|---|---|
+| Predict the training-state mean | −0.03 | 9.9 | reference |
+| Linear regression | −0.17 | 10.3 | 3 of 5 |
+| Random forest (tuned in nested folds) | −0.08 | 10.1 | 1 of 5 |
+| Gradient boosting (tuned in nested folds) | −0.08 | 10.1 | 1 of 5 |
+
+These models test *whether* the lag is predictable in new states, not how well it can be
+predicted. No predictability was detected. That isn't evidence that county characteristics are
+unrelated to the true delay (see caveats).
 
 **Caveats.**
-- *Some disagreement may be real change, not noise.* Summer lags were longer than winter lags
-  on average (25.5 vs. 19.5 days). The reliability figures count all disagreement as noise, so
-  they may understate how well the lag is measured within a single wave.
-- *Selection of usable lags.* Each comparison uses only counties whose lag passed the same
-  rules in both parts (correlation ≥ 0.5, lag 1–59 days). That selected subset, and the
-  truncated lag range, can shift the agreement and correlation figures in either direction.
-- *Weak power.* There are only 49 states (including DC) in 5 folds, and the target's
-  reliability is about 0.3. A small real effect of county characteristics would be hard to
-  detect, so the null model result is weak evidence that no such effect exists.
-- *Shorter windows are noisier.* The halves and waves cover 4–8 months versus 12 for the main
-  lag, and they aren't equivalent measurements, so the reliability values are approximate.
-- *Other explanations for the state pattern.* States also differ in epidemic timing, geography,
-  and demographics. Case dates are report dates, and death dates follow different conventions
-  by state. Neither has been checked against documented reporting practice.
+- *Real change vs. noise.* Summer lags were longer than winter lags on average (25.5 vs. 19.5
+  days). Part of the sub-period disagreement may be genuine change in the delay, not
+  measurement error.
+- *Selection of usable lags.* The sub-period rows use only counties whose lags passed the usable
+  rules in both parts, a selected group. Without that filter, 227 of 873 counties with two
+  defined wave lags agree within 7 days (26.0%, r = 0.05). Stricter cutoffs raise agreement but
+  shrink the group (44.2% of 120 at correlation ≥ 0.7). None reaches 50%.
+- *Handling of negative corrections.* The main analysis sets downward revisions to zero.
+  Taking each revision out of the most recent earlier increases instead changes 67 of the 677
+  main-period lags, 22 by more than a week (e.g., Wood County, WV: 21 → 52 days). Neither
+  handling is known to be correct.
+- *Unequal sub-periods.* Half-period splits fall where half of a county's cases had been
+  reported, so first halves range from 122 to 288 days. The summer (122 days) and winter (151
+  days) windows differ in length, leave out March–May 2021, and can share raw death data from
+  mid-September to early December 2020.
+- *Weak power.* There are only 49 states (48 plus DC) in 5 folds, so a small real effect of county
+  characteristics would be hard to detect, and the model result is weak evidence that none
+  exists.
+- *Other explanations for the state pattern.* States also differ in epidemic timing,
+  geography, and demographics. Case dates are report dates, and death dates follow different
+  conventions by state. None of this has been checked against documented reporting practice.
 
-Details: `notebooks/02_lag_targets_all.ipynb` (exclusions, both gates),
-`notebooks/05_reliability_and_reporting.ipynb` (wave check, state variance, reporting
-signals), `notebooks/06_confirmatory_models.ipynb` (models), and `HANDOFF.md`.
+Details: `notebooks/05_reliability_and_reporting.ipynb` (agreement table, sensitivity checks,
+state variance, reporting signals), `notebooks/06_confirmatory_models.ipynb` (models),
+`notebooks/02_lag_targets_all.ipynb` (frozen record of the two historical gates),
+`reviews/independent_review.md`, and `HANDOFF.md`.
 
 ## Future work
 - Compare the state pattern in lags with documented state death-reporting practices (e.g., date

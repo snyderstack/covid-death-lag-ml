@@ -5,7 +5,7 @@
 How repeatable is a county's cross-correlation lag, how much of its variation sits at the state
 level versus the county level, and how strongly is it tied to reporting artifacts? Prediction
 from county characteristics is kept only as a confirmatory test of whether the lag is
-predictable at all, judged against its reliability ceiling.
+predictable at all (does any model beat predicting the average?).
 
 Why the question changed (both gates were set before their results were seen):
 - **Gate 1, method agreement (failed):** the cross-correlation lag and the dashboard's
@@ -13,8 +13,12 @@ Why the question changed (both gates were set before their results were seen):
   312 of the 489 had a single matched peak pair. Reported as a limitation.
 - **Gate 2, split-half reliability (failed):** splitting the main period at each county's
   half-of-cases date, 545 counties had a usable lag in both halves (needed 300: passed), but
-  only 34.9% agreed within 7 days (needed 50%). Correlation between half-lags r = 0.17;
-  Spearman-Brown reliability about 0.30, an approximate ceiling on any model's R^2.
+  only 34.9% agreed within 7 days (needed 50%). Correlation between half-lags r = 0.17.
+  (An earlier version of this line called the Spearman-Brown value 0.30 "an approximate
+  ceiling on any model's R^2". That claim is withdrawn, per the independent review in
+  reviews/independent_review.md: poor sub-period agreement shows the lag is not stable across
+  sub-periods, but it does not quantify noise in the full-period target, and real changes in
+  delay over time could contribute.)
 
 ## Original question (before 2026-12-06)
 Can county characteristics predict the delay between a county's daily case curve and its
@@ -63,8 +67,7 @@ Vaccination: share fully vaccinated (only if the period starts in 2021 or later)
    (at least 50% of counties within 7 days). No further targets searched, whatever the result.
 5. Descriptive: lag distribution by state, state vs. county variance split, relation to
    reporting signals (notebook 05)
-6. Confirmatory models: does any model beat the mean, judged against the reliability
-   ceiling? (notebook 06)
+6. Confirmatory models: does any model beat the mean? (notebook 06)
 7. Write-up
 
 ## Original stages
