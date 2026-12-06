@@ -278,3 +278,112 @@ Template:
      days in both halves) and Alabama (about 37) are the clearest candidates.
 - Suggested next step: decide question 1. Don't fit models on the county lag as defined. Any
   R² it reached would be capped near 0.3 and would mostly reflect state-level reporting.
+
+## 2026-12-06, Claude Opus 5.5 (Claude Code), builder (Steps E–H: reliability and data-quality study)
+- What I did:
+  - **PLAN.md:** reframed the project as a reliability and data-quality study, recorded both
+    failed gates with their numbers (method agreement 38.2%; split-half 34.9%,
+    reliability ≈ 0.30), and added the revised stages and the Florida decision. The original
+    question and stages are kept below for history.
+  - **Step E:** Florida excluded by name (`EXCLUDED_STATES` in src/targets.py, reason stored).
+    Verified in the data: no Florida county records a death after 2021-06-03.
+  - **Step F:** `wave_lags` (summer 2020-06-01 to 09-30; winter 2020-10-01 to 2021-02-28;
+    deaths read 60 days past each; usable = r ≥ 0.5 and lag 1–59). Before computing, I fixed
+    the counties tested as every county with ≥ 50,000 residents passing the data-quality rules
+    (no deaths gap, not Florida); main-period kept counties are shown as a secondary set.
+  - **Step G:** `src/variance.py`: an ICC from the one-way ANOVA estimator (handles unequal state
+    sizes) with cluster-bootstrap CIs that resample whole states (2,000 draws, seed 42). I used
+    this instead of a mixed-model package, so nothing was added to requirements.txt.
+  - **Step H:** `src/features.py` (six AHRF features, 2020 vintage; columns located via the
+    dashboard's ahrf_loader.py, with overall poverty and uninsured added since the loader lacks
+    them; density log10-transformed). `src/models.py` (mean, standardized linear, random forest,
+    gradient boosting; outer GroupKFold by state, 5 folds, seed 42; inner GroupKFold by state
+    for small grids).
+  - Notebooks: `05_reliability_and_reporting.ipynb` (E, F, G) and
+    `06_confirmatory_models.ipynb` (H), both run with outputs saved and plain-language markdown
+    before every code cell. Notebook 02 is now marked as the frozen record of both gates
+    (not re-run, so its numbers still match PLAN.md).
+  - Results: `results/lag_targets.csv` regenerated (Florida excluded, wave columns),
+    `results/variance_split.csv`, `results/reporting_signals.csv`, `results/features.csv`
+    (990 counties, identifiers + 6 features only), `results/model_results.csv`.
+  - Nothing new installed.
+- Files changed: PLAN.md, HANDOFF.md, src/targets.py, src/variance.py (new), src/features.py
+  (new), src/models.py (new), tests/test_targets.py, tests/test_variance.py (new),
+  tests/test_models.py (new), notebooks/02 (note cell only), notebooks/05 and 06 (new),
+  results/*.csv.
+- Test results (`pytest`, 2026-12-06): **66 passed, 0 failed** in about 78 s (test_data 10,
+  test_lags 17, test_models 10, test_targets 23, test_variance 6). The new tests include:
+  no state in both training and test folds (outer folds, inner tuning folds, and the real kept
+  counties); the inner search receives the state labels; the feature table has one row per
+  eligible county and no target-derived columns; the ICC recovers known variance components.
+- **Plain-language summary of the findings:**
+  1. **Florida:** removing it takes out 33 counties that passed every other rule (8 more were
+     already excluded). **677 counties are kept.**
+  2. **The final reliability check failed.** 358 counties had usable lags for both the summer
+     and the winter wave, and only **34.9%** agreed within 7 days (bar: 50%). The two wave lags
+     correlate at r = 0.13 (Spearman–Brown reliability 0.23). Summer lags are longer on average
+     than winter lags (25.5 vs 19.5 days). The main-period kept subset gives the same answer
+     (35.6%, r = 0.14). As agreed, no further targets were searched.
+  3. **Three independent checks now agree:** a county's lag, as measured here, is not a
+     repeatable quantity. It disagrees with another method (38.2%), between halves of the period
+     (34.9%), and between waves (34.9%).
+  4. **What variation there is, is largely state-level.** Main-period lags have a median of 19
+     days (IQR 12–27). The state share of variance is ICC = **0.44 (95% CI 0.25–0.56)**: a state
+     SD of about 8 days against a county-within-state SD of about 9 days. Texas and New York have
+     state medians around 8–10 days; Virginia and Alabama around 37–41.
+  5. **The state-level part lines up with a reporting signal.** Counties with more negative
+     corrections have longer lags across states (Spearman ρ = 0.27, CI 0.10–0.38) but not within
+     a state (ρ = 0.00, CI −0.09–0.09). Zero-death share shows no clear relation; county size
+     shows a weak within-state relation (ρ = 0.10, CI 0.01–0.19).
+  6. **No model predicts the lag in unseen states better than the average.** Overall
+     out-of-fold R² is −0.03 for the mean, −0.17 for linear, −0.08 for the forest, and −0.08
+     for boosting, against a reliability ceiling of about 0.30. Linear regression beats the mean
+     in 3 of 5 folds by small margins but loses badly in the Texas/Ohio fold. Forest and
+     boosting beat it in 1 fold each.
+- **What it means:** the county case-to-death lag from USAFacts data, as estimated by
+  cross-correlation, is mostly measurement noise at the county level. Its repeatable part is
+  state-level and looks more like a fingerprint of state reporting practice than of local
+  demographics or healthcare. A study that uses county lags as an outcome, or treats them as a
+  property of the county, would be on weak ground with these data. That's a useful, reportable
+  result in its own right: the main finding is about measurement reliability, not about
+  COVID-19 biology.
+- **What could still be wrong:**
+  - *Time variation vs. noise.* The summer–winter difference (25.5 vs 19.5 days) means part of
+    the disagreement may be a genuine change in the lag over time (e.g., more testing catching
+    cases earlier), not measurement error. The reliability figures treat all disagreement as
+    noise, so they may understate how well the lag is measured *within* a wave.
+  - *Shorter windows are noisier.* Each half or wave uses 4–8 months of data, versus 12 for the
+    main lag. Spearman–Brown corrects for length only if the halves are equivalent
+    measurements, which they aren't (different waves, and the split-half rule cut the winter
+    wave). The 0.23–0.30 ceilings are approximate.
+  - *Selection by the usable rules.* Requiring r ≥ 0.5 and lag 1–59 in each window keeps a
+    selected subset (358–545 counties). The edge rule truncates the lag range, which narrows
+    the variance and can lower correlations.
+  - *State-level confounding.* The ICC and the corrections association are consistent with
+    reporting practice, but states also differ in epidemic timing, geography, and demographics.
+    I haven't shown that reporting *causes* the state differences. Checking documented state
+    reporting changes (death-certificate dating, backlog dumps) against the state medians would
+    test it.
+  - *Data definitions.* USAFacts cases are by report date, and deaths are by report date in some
+    states and date of death in others. That mismatch is my leading explanation for the state
+    pattern, but it isn't verified here.
+  - *Other reporting breaks.* Florida was excluded by name, but other states may have unflagged
+    breaks. New York's long zero-death runs (10 counties excluded) suggest county death
+    attribution problems that may also affect kept NY counties.
+  - *Models.* The null result has low power. With reliability ≈ 0.3, 49 states, and 5 folds of
+    9–10 states each, a small real effect would be hard to detect. Feature choices (2020
+    vintage, under-65 uninsured only, log density) and the small tuning grids could matter at
+    the margin. A null here is weak evidence of no effect.
+  - *Earlier choices still in place:* the peak-method port (checked exactly against the
+    dashboard on 12 counties only); log(1 + x) applied after smoothing; the gap-rule thresholds.
+    Notebook 01 still shows Stage 1 results under the old settings.
+- Open questions for Caden:
+  1. Should the write-up treat the state-level pattern as the main positive finding, and if so,
+     should I check documented state reporting changes against the state medians (e.g.,
+     Virginia, Alabama, Texas, New York)?
+  2. Report the summer-vs-winter difference (6 days longer in summer) as a finding, or as a
+     caveat on reliability?
+  3. Re-run notebook 01 with the final settings, or keep it as the Stage 1 record?
+- Suggested next step: the write-up (revised stage 7). Its spine could be the three reliability
+  checks, the state variance split, and the confirmatory null, with the limitations above stated
+  plainly.
