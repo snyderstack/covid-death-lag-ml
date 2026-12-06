@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 CASES_FILE = "covid_confirmed_usafacts.csv"
@@ -204,3 +205,27 @@ def correction_flags(
 def load_county_data(data_dir: str | Path = "data") -> CountyData:
     """Read the USAFacts files from ``data_dir`` and return a :class:`CountyData`."""
     return build_county_data(*read_usafacts(data_dir))
+
+
+def daily_reassigning_corrections(cumulative) -> np.ndarray:
+    """Sensitivity alternative to clipping (not used for the main estimates).
+
+    Daily increments in which each negative increment (a downward revision of
+    the cumulative count) is set to zero *and* subtracted from the most recent
+    earlier positive increments, working backwards until it is used up. The
+    daily values then add up to the net cumulative change, unlike clipping,
+    which keeps the earlier over-count. The true dates of the over-counted
+    cases or deaths are unknown; this is one plausible assignment.
+    """
+    cum = np.asarray(cumulative, dtype=float)
+    inc = np.diff(np.concatenate([[0.0], cum]))
+    for i in np.where(inc < 0)[0]:
+        need = -inc[i]
+        inc[i] = 0.0
+        j = i - 1
+        while need > 0 and j >= 0:
+            take = min(inc[j], need)
+            inc[j] -= take
+            need -= take
+            j -= 1
+    return inc

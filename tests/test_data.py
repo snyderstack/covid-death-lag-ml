@@ -204,3 +204,16 @@ def test_neg_any_days_counts_distinct_dates_once():
     flags = correction_flags(build_county_data(cases, deaths, pop))
     row = flags.loc[1001]
     assert (row["neg_case_days"], row["neg_death_days"], row["neg_any_days"]) == (2, 1, 2)
+
+
+def test_reassigning_corrections_sums_to_net_change():
+    """Review finding B2: clipping keeps the over-count; reassignment removes it
+    from the most recent earlier increments."""
+    from src.data import daily_reassigning_corrections
+    cum = [0, 10, 30, 50, 20, 25]          # downward revision of 30 on day 5
+    clipped, _ = daily_from_cumulative(pd.DataFrame({1: cum}))
+    assert clipped[1].sum() == 55          # over-counts the net change (25)
+    inc = daily_reassigning_corrections(cum)
+    assert inc.sum() == 25
+    assert (inc >= 0).all()
+    assert list(inc) == [0, 10, 10, 0, 0, 5]  # 30 removed: 20 from day 4, then 10 from day 3
