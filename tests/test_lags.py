@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.lags import cross_correlation, estimate_lag, smooth
+from src.lags import cross_correlation, estimate_lag, lagged_pairs, smooth
 
 SEED = 42
 TRUE_LAG = 14
@@ -92,3 +92,44 @@ def test_mismatched_indexes_rejected():
     cases = make_cases()
     with pytest.raises(ValueError):
         estimate_lag(cases, shifted_deaths(cases).iloc[1:])
+
+
+# ---------------------------------------------------------------- Step A decisions
+
+
+def test_every_lag_uses_the_same_number_of_days():
+    """Deaths are read past `end`, so each lag pairs the same case days."""
+    cases = make_cases()
+    deaths = shifted_deaths(cases)
+    lengths = {
+        len(lagged_pairs(cases, deaths, lag, "2020-06-01", "2021-01-31")[0])
+        for lag in range(0, 61)
+    }
+    expected_days = len(pd.date_range("2020-06-01", "2021-01-31"))
+    assert lengths == {expected_days}
+
+
+def test_last_case_day_is_paired_with_death_from_after_end():
+    """With end = E and lag L, the last case day E is compared with deaths on E + L,
+    which lies after the end date."""
+    cases = make_cases()
+    deaths = pd.Series(np.arange(len(cases), dtype=float), index=cases.index)
+    end = pd.Timestamp("2021-01-31")
+    c, d = lagged_pairs(cases, deaths, 30, "2020-06-01", end, window=1)
+    assert d[-1] == deaths.loc[end + pd.Timedelta(days=30)]
+    assert c[-1] == cases.loc[end]
+
+
+def test_log1p_transform_recovers_shift():
+    cases = make_cases()
+    lag, corr = estimate_lag(cases, shifted_deaths(cases), transform="log1p")
+    assert lag == TRUE_LAG
+    # Not 1.0: log(1 + 0.02x) is not a straight-line function of log(1 + x), so a
+    # perfect shift no longer gives a perfect linear correlation after the log.
+    assert corr > 0.9
+
+
+def test_unknown_transform_rejected():
+    cases = make_cases()
+    with pytest.raises(ValueError):
+        estimate_lag(cases, shifted_deaths(cases), transform="sqrt")

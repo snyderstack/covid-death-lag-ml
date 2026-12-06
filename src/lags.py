@@ -3,7 +3,14 @@
 Idea: if deaths follow cases by L days, then the death curve shifted L days
 earlier should line up with the case curve. For each candidate lag L we compute
 the Pearson correlation between smoothed cases on day t and smoothed deaths on
-day t + L. The lag with the highest correlation is the estimate.
+day t + L, for every day t in [start, end]. The lag with the highest correlation
+is the estimate.
+
+Decisions recorded in PLAN.md:
+- centered moving average, 7 days by default (14 days as a sensitivity check);
+- deaths are read up to ``max_lag`` days past ``end``, so every lag pairs the
+  same set of case days with the same number of death days;
+- lags 0-60 days; ``transform="log1p"`` repeats the estimate on log(1 + x).
 """
 
 from __future__ import annotations
@@ -11,26 +18,63 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+TRANSFORMS = (None, "log1p")
+
 
 def smooth(series: pd.Series, window: int = 7) -> pd.Series:
     """Centered moving average over ``window`` days.
 
     ``window=1`` returns the series unchanged. The first and last
     ``window // 2`` values are NaN because a full window is not available.
+    A centered window keeps peaks at the right date (a trailing window would
+    push both curves about window/2 days later). An even window cannot be
+    exactly centered; pandas puts the extra day on the left. Cases and deaths
+    are smoothed the same way, so this half-day offset cancels in the lag.
     """
     if window < 1:
         raise ValueError("window must be >= 1")
-    # TEMPORARY: a *centered* window keeps peaks where they are in time (a
-    # trailing window would push both curves about window/2 days later). That
-    # matches the dashboard's wave_analysis.smooth_series. An even window cannot
-    # be exactly centered; pandas puts the extra day on the left.
     return series.rolling(window, center=True, min_periods=window).mean()
 
 
+def _prepare(series: pd.Series, window: int, transform) -> pd.Series:
+    if transform not in TRANSFORMS:
+        raise ValueError(f"transform must be one of {TRANSFORMS}")
+    out = smooth(series.astype(float), window)
+    if transform == "log1p":
+        # TEMPORARY: log is applied after smoothing (to the smoothed per-100k
+        # rate), so zero-report days don't produce log(1) dips before
+        # averaging. See HANDOFF.md open questions.
+        out = np.log1p(out)
+    return out
+
+
+def lagged_pairs(
+    cases: pd.Series,
+    deaths: pd.Series,
+    lag: int,
+    start=None,
+    end=None,
+    window: int = 7,
+    transform=None,
+):
+    """The (case, death) value pairs compared at one lag.
+
+    Returns two equal-length numpy arrays: smoothed cases on each day t in
+    [start, end] and smoothed deaths on day t + lag. Pairs where either value
+    is missing are removed. That happens only when t + lag runs past the end
+    of the data, or within ``window // 2`` days of either end of the data.
+    """
+    if not cases.index.equals(deaths.index):
+        raise ValueError("cases and deaths must share the same date index")
+    c = _prepare(cases, window, transform)
+    d = _prepare(deaths, window, transform).shift(-lag)  # value on day t is deaths at t + lag
+    c = c.loc[start:end].to_numpy()
+    d = d.loc[start:end].to_numpy()
+    ok = ~(np.isnan(c) | np.isnan(d))
+    return c[ok], d[ok]
+
+
 def _pearson(x: np.ndarray, y: np.ndarray) -> float:
-    """Pearson correlation of two arrays, ignoring positions where either is NaN."""
-    ok = ~(np.isnan(x) | np.isnan(y))
-    x, y = x[ok], y[ok]
     if len(x) < 3 or x.std() == 0 or y.std() == 0:
         return np.nan
     return float(np.corrcoef(x, y)[0, 1])
@@ -44,6 +88,7 @@ def cross_correlation(
     window: int = 7,
     min_lag: int = 0,
     max_lag: int = 60,
+    transform=None,
 ) -> pd.Series:
     """Correlation between smoothed cases and smoothed deaths at each lag.
 
@@ -53,36 +98,29 @@ def cross_correlation(
         Daily values (e.g. new cases and deaths per 100k) for one county,
         indexed by the same consecutive daily DatetimeIndex.
     start, end :
-        Date range to use (inclusive; anything ``pd.Timestamp`` accepts).
-        ``None`` means the start or end of the data.
+        Range of *case* dates to use (inclusive). ``None`` means the start or
+        end of the data. Deaths are taken from [start + lag, end + lag], so
+        the data should extend at least ``max_lag`` days past ``end``.
     window :
-        Smoothing window in days. Smoothing is done on the full series *before*
-        cutting to the date range, so the first and last days of the range
-        still get a full window.
+        Smoothing window in days, applied to the full series before cutting,
+        so the first and last days of the range still get a full window.
     min_lag, max_lag :
         Lags to test, in days. A positive lag means deaths come after cases.
+    transform :
+        ``None`` (correlate the smoothed rates) or ``"log1p"`` (correlate
+        log(1 + smoothed rate)).
 
     Returns
     -------
     Series indexed by lag (int days), values are correlations (NaN where the
     correlation is undefined, e.g. a series that is constant in the range).
     """
-    if not cases.index.equals(deaths.index):
-        raise ValueError("cases and deaths must share the same date index")
     if min_lag < 0 or max_lag < min_lag:
         raise ValueError("need 0 <= min_lag <= max_lag")
-
-    c = smooth(cases.astype(float), window).loc[start:end].to_numpy()
-    d = smooth(deaths.astype(float), window).loc[start:end].to_numpy()
-    n = len(c)
-
-    # TEMPORARY: both curves are restricted to [start, end], so at lag L only
-    # the first n - L case days are paired with the last n - L death days. The
-    # number of paired days therefore shrinks slightly as the lag grows. The
-    # alternative is to let deaths run up to max_lag days past `end`.
-    corr = {}
-    for lag in range(min_lag, max_lag + 1):
-        corr[lag] = _pearson(c[: n - lag], d[lag:]) if lag < n else np.nan
+    corr = {
+        lag: _pearson(*lagged_pairs(cases, deaths, lag, start, end, window, transform))
+        for lag in range(min_lag, max_lag + 1)
+    }
     out = pd.Series(corr, name="correlation", dtype=float)
     out.index.name = "lag_days"
     return out
@@ -96,6 +134,7 @@ def estimate_lag(
     window: int = 7,
     min_lag: int = 0,
     max_lag: int = 60,
+    transform=None,
 ):
     """Best case-to-death lag for one county.
 
@@ -108,7 +147,9 @@ def estimate_lag(
         lags tie, the shortest is returned. If no lag has a defined
         correlation, returns ``(None, nan)``.
     """
-    cc = cross_correlation(cases, deaths, start, end, window, min_lag, max_lag)
+    cc = cross_correlation(
+        cases, deaths, start, end, window, min_lag, max_lag, transform
+    )
     if cc.isna().all():
         return None, np.nan
     best = int(cc.idxmax())  # idxmax skips NaN and returns the first maximum

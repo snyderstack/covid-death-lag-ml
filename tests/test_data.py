@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.data import build_county_data, daily_from_cumulative, read_usafacts
+from src.data import build_county_data, correction_flags, daily_from_cumulative, read_usafacts
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 DATES = ["2020-03-01", "2020-03-02", "2020-03-03", "2020-03-04"]
@@ -149,3 +149,41 @@ def test_per100k_adams_county_pa_by_hand(real):
     s = cd.cases_per100k[42001]
     assert s.loc["2020-12-01"] == pytest.approx(18.4450, abs=1e-4)
     assert s.loc["2020-12-02"] == pytest.approx(47.5687, abs=1e-4)
+
+
+def test_correction_flags_count_inside_date_range_and_flag_above_10(toy_tables):
+    cases, deaths, population = toy_tables
+    cd = build_county_data(cases, deaths, population)
+    # Adams PA cases: cumulative 5,5,25,20 -> one negative day on 2020-03-04.
+    flags = correction_flags(cd)
+    assert flags.loc[42001, "neg_case_days"] == 1
+    assert flags.loc[17001, "neg_case_days"] == 0
+    assert not flags["many_corrections"].any()
+    # Outside the range, the correction is not counted.
+    assert correction_flags(cd, end="2020-03-03").loc[42001, "neg_case_days"] == 0
+    # With a threshold of 0, one correction is enough to be flagged.
+    assert correction_flags(cd, max_days=0).loc[42001, "many_corrections"]
+
+
+def test_flag_threshold_is_more_than_10_days():
+    index = pd.date_range("2020-03-01", periods=40)
+    # 11 drops in a county -> flagged; 10 drops -> not flagged
+    def cum_with_drops(n):
+        vals, total = [], 100
+        for i in range(40):
+            total += -1 if i % 3 == 1 and i // 3 < n else 2
+            vals.append(total)
+        return vals
+    rows = [(1001, "A", "AL", cum_with_drops(11)), (1003, "B", "AL", cum_with_drops(10))]
+    recs = []
+    for fips, name, state, vals in rows:
+        rec = {"countyFIPS": fips, "County Name": name, "State": state, "StateFIPS": 1}
+        rec.update({d.strftime("%Y-%m-%d"): v for d, v in zip(index, vals)})
+        recs.append(rec)
+    wide_cum = pd.DataFrame(recs)
+    pop = pd.DataFrame({"countyFIPS": [1001, 1003], "County Name": ["A", "B"],
+                        "State": ["AL", "AL"], "population": [60_000, 60_000]})
+    cd = build_county_data(wide_cum, wide_cum, pop)
+    flags = correction_flags(cd)
+    assert flags.loc[1001, "neg_case_days"] == 11 and flags.loc[1001, "many_corrections"]
+    assert flags.loc[1003, "neg_case_days"] == 10 and not flags.loc[1003, "many_corrections"]

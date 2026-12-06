@@ -27,6 +27,7 @@ POPULATION_FILE = "covid_county_population_usafacts.csv"
 
 ID_COLUMNS = ["countyFIPS", "County Name", "State", "StateFIPS"]
 PER = 100_000
+MAX_NEGATIVE_DAYS = 10  # PLAN.md: flag counties with more than this many corrections
 
 
 @dataclass
@@ -42,12 +43,18 @@ class CountyData:
         One row per county, indexed by FIPS, with columns ``name``, ``state``,
         ``population``, ``neg_case_days``, ``neg_death_days``. The last two
         count the days on which the cumulative count went *down* (a correction)
-        and the daily value was therefore set to zero.
+        and the daily value was therefore set to zero (counted over all dates).
+    negative_cases, negative_deaths :
+        True/False tables shaped like ``cases_per100k``: True on the days that
+        were negative before being set to zero. Used by :func:`correction_flags`
+        to count corrections inside a chosen date range.
     """
 
     cases_per100k: pd.DataFrame
     deaths_per100k: pd.DataFrame
     counties: pd.DataFrame
+    negative_cases: pd.DataFrame | None = None
+    negative_deaths: pd.DataFrame | None = None
 
     def fips(self, name: str, state: str) -> int:
         """Look up a county's FIPS code from its name and two-letter state code.
@@ -100,16 +107,22 @@ def daily_from_cumulative(cumulative: pd.DataFrame):
     negative_days : Series, number of days per county that were negative before
         being set to zero.
     """
+    daily, negative = _daily_and_negative_mask(cumulative)
+    return daily, negative.sum().astype(int)
+
+
+def _daily_and_negative_mask(cumulative: pd.DataFrame):
+    """Daily counts with negatives set to zero, plus a True/False table of where
+    the negatives were."""
     daily = cumulative.diff()
     daily.iloc[0] = cumulative.iloc[0]
     negative = daily < 0
-    negative_days = negative.sum().astype(int)
-    # TEMPORARY: a negative day is a correction of earlier over-counting. Setting
-    # it to zero is the simplest fix, but it means the daily values no longer add
-    # up to the final cumulative total (they over-count by the size of the
-    # corrections). See "Open questions for Caden" in HANDOFF.md.
+    # Decision (PLAN.md): a negative day is a correction of earlier over-counting
+    # and is set to zero. Side effect: the daily values add up to slightly more
+    # than the final cumulative total. Counties with many corrections are
+    # flagged by correction_flags(), not removed.
     daily = daily.mask(negative, 0)
-    return daily, negative_days
+    return daily, negative
 
 
 def build_county_data(
@@ -141,8 +154,10 @@ def build_county_data(
 
     cum_cases = _wide_to_time_by_fips(cases)[keep]
     cum_deaths = _wide_to_time_by_fips(deaths)[keep]
-    daily_cases, neg_cases = daily_from_cumulative(cum_cases)
-    daily_deaths, neg_deaths = daily_from_cumulative(cum_deaths)
+    daily_cases, negmask_cases = _daily_and_negative_mask(cum_cases)
+    daily_deaths, negmask_deaths = _daily_and_negative_mask(cum_deaths)
+    neg_cases = negmask_cases.sum().astype(int)
+    neg_deaths = negmask_deaths.sum().astype(int)
 
     pop_keep = pop.loc[keep]
     cases_per100k = daily_cases / pop_keep * PER  # divides each column by its population
@@ -159,7 +174,25 @@ def build_county_data(
         }
     )
     counties.index.name = "fips"
-    return CountyData(cases_per100k, deaths_per100k, counties)
+    return CountyData(
+        cases_per100k, deaths_per100k, counties, negmask_cases, negmask_deaths
+    )
+
+
+def correction_flags(
+    data: CountyData, start=None, end=None, max_days: int = MAX_NEGATIVE_DAYS
+) -> pd.DataFrame:
+    """Count negative-correction days between ``start`` and ``end`` (inclusive).
+
+    Returns one row per county with ``neg_case_days``, ``neg_death_days`` and
+    ``many_corrections`` (True if either count is above ``max_days``).
+    """
+    cases = data.negative_cases.loc[start:end].sum().astype(int)
+    deaths = data.negative_deaths.loc[start:end].sum().astype(int)
+    out = pd.DataFrame({"neg_case_days": cases, "neg_death_days": deaths})
+    out["many_corrections"] = (cases > max_days) | (deaths > max_days)
+    out.index.name = "fips"
+    return out
 
 
 def load_county_data(data_dir: str | Path = "data") -> CountyData:

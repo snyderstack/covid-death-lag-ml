@@ -16,8 +16,15 @@ Healthcare: primary care physicians per 100k, uninsured rate, hospital beds per 
 Vaccination: share fully vaccinated (only if the period starts in 2021 or later)
 
 ## Decisions made
-- [ ] Study period: ____ (decide in Stage 1; vaccination features need 2021 or later)
-- [ ] Minimum county size: ____ (thesis used 50,000 residents)
+- [x] Study period: 2020-06-01 to 2021-05-31 (main period). No vaccination features.
+- [x] Minimum county size: at least 50,000 residents
+- [x] Negative daily corrections stay at zero; counties with more than 10 such days are flagged
+- [x] Smoothing: centered 7-day moving average for both cases and deaths; 14-day as a
+      sensitivity check
+- [x] Lag pairing: deaths extend up to 60 days past the case end date, so every lag uses the
+      same number of days
+- [x] Lag search 0-60 days; drop counties whose best correlation is below 0.5; repeat the
+      estimate on log(1+x) as a sensitivity check
 - [x] Cross-validation grouped by state, so no state appears in both training and test folds
 - [x] Fixed random seed: 42
 
