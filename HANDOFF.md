@@ -168,3 +168,113 @@ Template:
 - Suggested next step: decide question 1. If (b), the comparison can be re-run quickly from
   `results/lag_targets.csv` plus `src/peaks.py`, since peak detection takes about two minutes
   for all counties. Stages 3–4 should start only after the gate passes or you change it.
+
+## 2026-12-06, Claude Opus 5.5 (Claude Code), builder (Step B2/B3; stopped at the split-half gate)
+- **Outcome: the split-half reliability gate FAILED, so Steps C and D were not started.**
+  545 counties have a usable lag in both halves (need ≥ 300: pass), but only 34.9% agree within
+  7 days (need ≥ 50%: fail).
+- What I did:
+  - PLAN.md: recorded your gate decision (cross-correlation lag stays the target; the peak-method
+    gate failed at 38.2%, 312 of 489 counties had a single peak pair, reported as a limitation),
+    plus the new lag range, edge rule, and deaths-gap rule. The peak method was not modified.
+  - **B2.1:** lags are now searched from −14 to 60 days, and counties with best lag ≤ 0 or = 60
+    are excluded (`lag_at_edge`). Tests: a 5-day *lead* is recovered as −5; the edge rule's
+    boundaries.
+  - **B2.2:** the deaths-gap rule is replaced with "≥ 60 consecutive zero-death days with ≥ 500
+    cases on those days", measured within the analysis window (2020-06-01 to 2021-07-30).
+    Tests: flagged case, long quiet spell with few cases, 59-day run, exact thresholds.
+  - **B3:** `split_half_lags` (split at the half-of-cases date), `usable_lag` (r ≥ 0.5 and
+    0 < lag < 60, *fixed before results were seen*), `peak_sharpness` (drop in r at ±7 days),
+    and `split_half_summary` (agreement, correlation, Spearman–Brown reliability). Six tests.
+  - Rebuilt and re-ran `notebooks/02_lag_targets_all.ipynb`; regenerated
+    `results/lag_targets.csv` (990 rows, 33 columns, source commit 6969d63).
+  - Nothing new installed; requirements.txt is unchanged.
+- Files changed: PLAN.md, HANDOFF.md, src/lags.py, src/targets.py, tests/test_lags.py,
+  tests/test_targets.py, notebooks/02_lag_targets_all.ipynb, results/lag_targets.csv.
+- **Results:**
+  - Exclusions (overlapping): 56 counties with best lag < 0, 27 at 0, 45 at 60; 149 with low
+    correlation; 81 with a deaths gap. **710 kept** (median lag 20 days, IQR 12–27).
+  - **Former zero-lag counties (26):** 13 now have negative best lags (−13 to −1) and 13 remain
+    at 0, so all 26 are excluded by the edge rule (TX 8, NC 5). Looked at by eye:
+    - *Collin TX* has a flat correlation plateau from about −5 to +15 days (r ≈ 0.93), so the
+      lag is poorly determined.
+    - *Cameron TX*'s death wave peaks before a sharp case spike that looks like a reporting
+      backlog.
+    - *Forsyth NC* has small, noisy deaths and a multi-peaked curve (0.67 at 0, 0.64 near
+      15 days).
+    - In all three, reporting artifacts or ill-defined curves explain the result, not deaths
+      coinciding with cases.
+  - **Deaths-gap rule excludes 81 counties in 34 states.** NY 10; FL 6; KY, MO, NC 5 each;
+    OH, WI 4 each; AL 3; AK, CA, CO, GA, HI, IL, MN, MS, NM, OR, PA, VA, VT 2 each; KS, MD,
+    ME, ND, NE, NJ, RI, SD, TX, UT, WA, WV, WY 1 each. The full list with run lengths and
+    case counts is in notebook 02, section 4a, and in the `deaths_gap` column of the CSV.
+  - **Split-half:** 637 of the 710 kept counties are usable in half 1 and 614 in half 2;
+    **545 in both**. Of those, **34.9% agree within 7 days**. The median difference is 11 days,
+    and the correlation between half-lags is **r = 0.17**. Spearman–Brown reliability is
+    2r/(1+r) = **0.30**, an approximate ceiling on any model's R². Mean lags are 23.5 vs 24.5
+    days, so there's no systematic shift between halves. With the looser rule (r ≥ 0.5 only):
+    652 counties, 31.0% agree, r = 0.23.
+  - **Sharpness** (kept counties): median 0.055 (IQR 0.037–0.086); 15.5% are below 0.03 (a flat
+    top).
+- **What the lag data can and cannot support:**
+  - *Cannot:* a county-level model of the lag from county characteristics. The county lag is
+    mostly measurement noise: about 70% of its variance isn't repeatable across two halves of
+    the same period. No subset fixes this. The sharpest-peaked quarter agrees 36.8% of the time
+    and the largest-population quarter 42.6%, with half-lag correlations of 0.27 and 0.23.
+    Within a state, a county's deviation from the state average isn't repeatable at all
+    (r = 0.06), and that within-state variation is what county features would have to explain.
+  - *Cannot, as designed:* state-grouped cross-validation on this target. The only somewhat
+    repeatable signal is the state average (r = 0.34 across 32 states with ≥ 5 counties). A
+    model tested on unseen states would have to predict exactly that state-level component,
+    which more plausibly reflects state reporting practice than county health resources.
+  - *Can:* descriptive statements. The method is internally consistent on a fixed stretch of
+    data (14-day smoothing moves 96.6% of counties by ≤ 7 days, log(1 + x) 79.4%). Typical lags
+    over the period cluster around 2–4 weeks (median 20 days). Lag estimates are sensitive to
+    reporting artifacts, and this can be documented with examples (edge counties, Florida's
+    reporting stop, NY zero-death runs).
+  - *Possibly:* a state-level or reporting-practice analysis, or a pooled estimate (e.g., one lag
+    per state or region from pooled curves, which averages away county noise). These would need
+    a new question in PLAN.md.
+- **Surprising:**
+  - **Florida slips through the new gap rule.** All 33 kept Florida counties (Miami-Dade
+    included) end the window with a 57–59-day zero-death run, because Florida's county death
+    reporting stops in early June 2021, 1–3 days short of the 60-day threshold. Their lags use
+    death data that are zero for the final two months.
+  - New York contributes the most gap exclusions (zero-death runs of 98–210 days with 500–900
+    cases), which suggests county death attribution in NY's USAFacts data is unreliable.
+  - The half-of-cases split date falls in November 2020–January 2021 for 704 of the 710 kept
+    counties. Most splits therefore cut through the winter wave, so each half holds one side of
+    the largest wave. This probably lowers split-half agreement. The split rule was set in the
+    instructions, so I didn't change it, but it's a caveat on the 0.30 reliability.
+- Assumptions I made:
+  - TEMPORARY, still open from before: log(1 + x) is applied after smoothing; the peak lag uses
+    the median of pairs whose case peak is in the period (not modified, per your instruction).
+  - Not TEMPORARY, just stated:
+    - A half-lag counts as usable only if it passes the same rules as the main target
+      (r ≥ 0.5 and 0 < lag < 60), fixed before results.
+    - The gap rule is measured inside the analysis window only.
+    - Peak sharpness is computed even when best ± 7 falls outside the search range.
+    - Spearman–Brown assumes the two halves are equivalent measurements, which they aren't
+      quite, so the 0.30 ceiling is approximate.
+- Not done, because of the gate: Steps C and D, `results/features.csv`, notebooks 03 and 04, the
+  R² ceiling column in a model results table (the ceiling itself, about 0.30, is reported above
+  and in notebook 02, section 8a), and the two fold/feature tests.
+- Test results (`pytest`, 2026-12-06): **46 passed, 0 failed** (test_data 10, test_lags 17,
+  test_targets 19).
+- Open questions for Caden:
+  1. **Direction of the project.** With county-level reliability around 0.30, do you want to
+     (a) reframe it as a descriptive and data-quality study of lag estimation, with this
+     reliability analysis as the main result; (b) move to state- or region-level lags from pooled
+     curves; or (c) try a different target (e.g., lag of the single winter wave only, which
+     avoids splitting through a wave)?
+  2. **Florida:** should the gap rule also catch zero-death runs that touch the end of the
+     window (e.g., ≥ 30 days ending at the window's last day)? As written, it misses all of
+     Florida by 1–3 days.
+  3. **Split rule:** is splitting at the half-of-cases date the test you want, given that it cuts
+     the winter wave in two for most counties? An alternative is splitting between waves (e.g.,
+     summer 2020 vs. winter 2020–21), which tests whether the lag is stable *across* waves.
+  4. **State-level signal:** worth checking whether known state reporting changes (e.g., death-
+     certificate dating, backlog dumps) line up with the state-average lags? Virginia (about 42
+     days in both halves) and Alabama (about 37) are the clearest candidates.
+- Suggested next step: decide question 1. Don't fit models on the county lag as defined. Any
+  R² it reached would be capped near 0.3 and would mostly reflect state-level reporting.
