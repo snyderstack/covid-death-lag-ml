@@ -598,3 +598,40 @@ Template:
   proven from the repository) remains a stated limit.
 - Merge: per Caden's note, `review-fixes` is merged into `stage2-4` after this entry; main is
   untouched.
+
+## 2026-12-06, Claude Opus 5.5 (Claude Code), builder (public release, branch `main`)
+- **Pre-flight checks on `review-fixes` (before release):**
+  - Clean tree, branch pushed: pass.
+  - `pytest`: 100 passed, 0 failed.
+  - README has no R² ceiling, noise share, or reporting-practice causal claim: pass.
+  - No secrets, API keys, personal paths, or `.venv` tracked: pass. The only "token" hits are
+    `LEAKY_TOKENS` in `tests/test_models.py`, a column-name check.
+  - Data credits: **failed first.** `data/README.md` named USAFacts and HRSA but had no links.
+    Fixed with a "Sources and credit" section (40414fb). Both canonical links load but now
+    forward: USAFacts to its COVID-19 overview, HRSA's AHRF page to the Health Workforce
+    Explorer.
+- **Release changes (fbdf3cf):**
+  - README title is now "Is the COVID-19 Case-to-Death Delay Predictable Across U.S. Counties?"
+  - MIT `LICENSE`, "Copyright (c) 2026 Caden J. Snyder".
+  - A "How to reproduce" section replaces "Setup".
+- **Reproduction check:** a fresh clone, run exactly as the README says (new `.venv`,
+  `pip install -r requirements.txt`, `pytest`, then nbconvert on notebooks 05 and 06):
+  - `pytest`: 100 passed.
+  - Run time: about 7 minutes for 05, about 40 seconds for 06.
+  - Every `results/` CSV matched the committed one except the `source_commit` tag. The
+    exceptions are two random-forest fold MAE values in `model_results.csv` that differ by at
+    most 1.8e-15 (floating-point rounding).
+  - Nothing from that run was committed.
+- **Pull request:** PR #1 (`review-fixes` → `main`) already existed, so it was given a title and
+  description; no second PR was opened. It includes the infra and stage2-4 history. Caden
+  reviewed and merged it (da55a49).
+- **Repository settings (gh):**
+  - Description set as given.
+  - Website set to https://github.com/snyderstack/covid_dashboard.
+  - Topics: machine-learning, scikit-learn, covid-19, epidemiology, time-series,
+    cross-correlation, random-forest, gradient-boosting, public-health, python.
+  - GitHub detects the MIT license.
+- **Visibility:** the repository was already **public** before this session, so no visibility
+  change was made. A signed-out request to the repo page returned 200 and showed the README,
+  description, topics, and license.
+- Nothing installed; no files deleted.
