@@ -23,15 +23,6 @@ These four files are tracked in the repository:
 The same files feed my COVID-19 county dashboard (https://github.com/snyderstack/covid_dashboard),
 which this project extends.
 
-## Vaccination data (not committed)
-
-The county vaccination CSV (`COVID-19_Vaccinations_in_the_United_States,County_*.csv`)
-is too large to commit. Download it from the data release:
-
-https://github.com/snyderstack/covid_dashboard/releases/tag/v2.1-data
-
-and place it in this `data/` folder. It stays untracked (all other CSVs and zips are gitignored).
-
 ## Processing notes
 
 - **Calendar.** The USAFacts case and death files skip 14 dates: 2023-05-14 and 2023-05-30
