@@ -22,7 +22,7 @@ from src.peaks import peak_lag
 PERIOD_START = "2020-06-01"
 PERIOD_END = "2021-05-31"
 MIN_POPULATION = 50_000
-MIN_LAG, MAX_LAG = 0, 60
+MIN_LAG, MAX_LAG = -14, 60
 MIN_CORRELATION = 0.5
 WINDOW = 7
 SENSITIVITY_WINDOW = 14
@@ -35,8 +35,9 @@ GAP_MIN_EXPECTED_DEATHS = 5.0
 
 
 def analysis_window(start=PERIOD_START, end=PERIOD_END, max_lag=MAX_LAG):
-    """Dates touched by the lag estimate: case days [start, end] and death
-    days up to ``end + max_lag``."""
+    """Death dates used by the lag estimate for case days [start, end]:
+    ``start`` to ``end + max_lag``. (Negative lags also read up to 14 days of
+    deaths before ``start``; the reporting checks start at ``start``.)"""
     return pd.Timestamp(start), pd.Timestamp(end) + pd.Timedelta(days=max_lag)
 
 
@@ -95,7 +96,8 @@ def build_lag_targets(data: CountyData, start=PERIOD_START, end=PERIOD_END,
     Columns: fips (index), name, state, population, xcorr_lag, xcorr_r,
     xcorr_lag_w14, xcorr_r_w14, xcorr_lag_log, xcorr_r_log, peak_lag,
     peak_pairs, neg_case_days, neg_death_days, many_corrections, deaths_gap,
-    longest_zero_death_run, max_expected_in_gap, low_correlation, keep.
+    longest_zero_death_run, max_expected_in_gap, low_correlation, lag_at_edge,
+    keep.
     """
     counties = data.counties[data.counties["population"] >= min_population]
     win_start, win_end = analysis_window(start, end)
@@ -122,10 +124,22 @@ def build_lag_targets(data: CountyData, start=PERIOD_START, end=PERIOD_END,
         })
     out = pd.DataFrame(rows).set_index("fips").join(flags)
     out["low_correlation"] = ~(out["xcorr_r"] >= MIN_CORRELATION)  # NaN r counts as low
-    out["keep"] = ~out["deaths_gap"] & ~out["low_correlation"]
+    out["lag_at_edge"] = lag_at_edge(out["xcorr_lag"])
+    out["keep"] = ~out["deaths_gap"] & ~out["low_correlation"] & ~out["lag_at_edge"]
     for col in ["xcorr_lag", "xcorr_lag_w14", "xcorr_lag_log"]:
         out[col] = out[col].astype("Int64")
     return out
+
+
+def lag_at_edge(lags: pd.Series, max_lag: int = MAX_LAG) -> pd.Series:
+    """True where the best lag is <= 0 or equals ``max_lag`` (excluded, PLAN.md).
+
+    A best lag of 0 or below means deaths did not trail cases, and a best lag
+    at the top of the search range means the true best lag may lie beyond it.
+    A missing lag also counts as at the edge.
+    """
+    lags = lags.astype(float)
+    return ~((lags > 0) & (lags < max_lag))
 
 
 def method_agreement(targets: pd.DataFrame, days: int = AGREEMENT_DAYS) -> dict:

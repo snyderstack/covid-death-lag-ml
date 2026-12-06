@@ -125,3 +125,12 @@ def test_lag_targets_file_has_one_row_per_eligible_county(data):
     kept = t[t["keep"]]
     assert (kept["xcorr_r"] >= 0.5).all()
     assert not kept["deaths_gap"].any()
+
+
+# ---------------------------------------------------------------- Step B2: lag edges
+
+
+def test_lag_at_edge_excludes_nonpositive_and_max():
+    from src.targets import lag_at_edge
+    lags = pd.Series([-14, -1, 0, 1, 30, 59, 60, None], dtype="Int64")
+    assert lag_at_edge(lags).tolist() == [True, True, True, False, False, False, True, True]

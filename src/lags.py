@@ -10,7 +10,9 @@ Decisions recorded in PLAN.md:
 - centered moving average, 7 days by default (14 days as a sensitivity check);
 - deaths are read up to ``max_lag`` days past ``end``, so every lag pairs the
   same set of case days with the same number of death days;
-- lags 0-60 days; ``transform="log1p"`` repeats the estimate on log(1 + x).
+- lags -14 to 60 days (negative = deaths rise before cases, allowed so that a
+  best lag of 0 can be told apart from "would have been negative");
+  ``transform="log1p"`` repeats the estimate on log(1 + x).
 """
 
 from __future__ import annotations
@@ -105,7 +107,8 @@ def cross_correlation(
         Smoothing window in days, applied to the full series before cutting,
         so the first and last days of the range still get a full window.
     min_lag, max_lag :
-        Lags to test, in days. A positive lag means deaths come after cases.
+        Lags to test, in days. A positive lag means deaths come after cases; a
+        negative lag means deaths are compared with cases from *later* days.
     transform :
         ``None`` (correlate the smoothed rates) or ``"log1p"`` (correlate
         log(1 + smoothed rate)).
@@ -115,8 +118,8 @@ def cross_correlation(
     Series indexed by lag (int days), values are correlations (NaN where the
     correlation is undefined, e.g. a series that is constant in the range).
     """
-    if min_lag < 0 or max_lag < min_lag:
-        raise ValueError("need 0 <= min_lag <= max_lag")
+    if max_lag < min_lag:
+        raise ValueError("need min_lag <= max_lag")
     corr = {
         lag: _pearson(*lagged_pairs(cases, deaths, lag, start, end, window, transform))
         for lag in range(min_lag, max_lag + 1)
@@ -144,7 +147,7 @@ def estimate_lag(
     -------
     (lag_days, correlation) :
         The lag with the highest correlation, and that correlation. If several
-        lags tie, the shortest is returned. If no lag has a defined
+        lags tie, the smallest is returned. If no lag has a defined
         correlation, returns ``(None, nan)``.
     """
     cc = cross_correlation(

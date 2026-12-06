@@ -23,8 +23,9 @@ Vaccination: share fully vaccinated (only if the period starts in 2021 or later)
       sensitivity check
 - [x] Lag pairing: deaths extend up to 60 days past the case end date, so every lag uses the
       same number of days
-- [x] Lag search 0-60 days; drop counties whose best correlation is below 0.5; repeat the
-      estimate on log(1+x) as a sensitivity check
+- [x] Lag search -14 to 60 days (was 0-60); drop counties whose best lag is <= 0 or equals 60;
+      drop counties whose best correlation is below 0.5; repeat the estimate on log(1+x) as a
+      sensitivity check
 - [x] Cross-validation grouped by state, so no state appears in both training and test folds
 - [x] Fixed random seed: 42
 - [x] Target: the cross-correlation lag. The Stage 2 gate comparing it with the dashboard's

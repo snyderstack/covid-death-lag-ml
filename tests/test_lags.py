@@ -133,3 +133,23 @@ def test_unknown_transform_rejected():
     cases = make_cases()
     with pytest.raises(ValueError):
         estimate_lag(cases, shifted_deaths(cases), transform="sqrt")
+
+
+# ---------------------------------------------------------------- Step B2: negative lags
+
+
+def test_negative_lag_is_recovered():
+    """Deaths that *lead* cases by 5 days are found at lag -5, not clipped to 0."""
+    cases = make_cases()
+    deaths = (cases.shift(-5) * 0.02).fillna(0.0)
+    lag, corr = estimate_lag(cases, deaths, min_lag=-14, max_lag=60)
+    assert lag == -5
+    assert corr == pytest.approx(1.0, abs=1e-9)
+
+
+def test_negative_lag_reads_deaths_before_start():
+    cases = make_cases()
+    deaths = pd.Series(np.arange(len(cases), dtype=float), index=cases.index)
+    start = pd.Timestamp("2020-06-01")
+    c, d = lagged_pairs(cases, deaths, -14, start, "2021-01-31", window=1)
+    assert d[0] == deaths.loc[start - pd.Timedelta(days=14)]
