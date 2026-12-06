@@ -1,4 +1,4 @@
 ,estimate,95% CI low,95% CI high,source_commit
-ICC (state share),0.441,0.253,0.559,8b60b03
-state variance (days^2),67.262,29.485,102.4,8b60b03
-county-within-state variance (days^2),85.157,69.789,104.377,8b60b03
+ICC (state share),0.441,0.253,0.559,057b9d3
+state variance (days^2),67.262,29.485,102.4,057b9d3
+county-within-state variance (days^2),85.157,69.789,104.377,057b9d3

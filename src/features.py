@@ -14,14 +14,15 @@ so this module picks the 2020 vintage of each variable (closest to the
                                                                           patient-care primary
                                                                           care physicians,
                                                                           excl. hospital
-                                                                          residents (*)
+                                                                          residents and
+                                                                          physicians aged 75+ (*)
     uninsured_pct_lt65   pers_noins_lt65_pct_20                            AHRF has under-65 only
     beds_per_100k        hosp_beds_20 / cens_popn_20                       all hospital beds
 
-(*) The independent review (reviews/independent_review.md, section C) reports
-that the AHRF technical dictionary also excludes physicians aged 75 and over
-from this field. The dictionary is not in this repository, so that detail
-has not been checked here.
+(*) Definition as verified by the independent review (reviews/independent_review.md,
+section C) against the AHRF 2022-2023 technical dictionary: non-federal physicians in
+patient care, primary care specialties, excluding hospital residents and physicians aged
+75 and over. The dictionary itself is not in this repository.
 
 Density is log-transformed because it spans four orders of magnitude; a raw
 value would let a handful of cities dominate a linear model.

@@ -1,10 +1,11 @@
 comparison,cohort,compared,agree within 7 days,share,note,table,corr,source_commit
-"Peak matching vs cross-correlation (same period, different method)",kept (677),677,256,0.3781,counties with no peak pair count as disagreeing,final rules,,8b60b03
-"Peak matching vs cross-correlation, paired only",kept (677),614,256,0.4169,counties with a peak lag only,final rules,,8b60b03
-First half vs second half of the period,kept (677),518,178,0.3436,both half-lags usable,final rules,,8b60b03
-Summer 2020 wave vs winter 2020-21 wave,quality-eligible (874),358,125,0.3492,both wave lags usable,final rules,,8b60b03
-no filter (all defined wave lags),,873,227,0.2600,,usable-filter ladder (waves),0.0448,8b60b03
-"r >= 0.4 in both, lag 1-59",,464,149,0.3211,,usable-filter ladder (waves),0.0519,8b60b03
-"r >= 0.5 in both, lag 1-59  (declared rule)",,358,125,0.3492,,usable-filter ladder (waves),0.1291,8b60b03
-"r >= 0.6 in both, lag 1-59",,221,89,0.4027,,usable-filter ladder (waves),0.1451,8b60b03
-"r >= 0.7 in both, lag 1-59",,120,53,0.4417,,usable-filter ladder (waves),0.2490,8b60b03
+"Peak matching vs cross-correlation (same period, different method)",kept (677),677,256,0.37813884785819796,counties with no peak pair count as disagreeing,final rules,,057b9d3
+"Peak matching vs cross-correlation, paired only",kept (677),615,256,0.416260162601626,counties with a peak lag only,final rules,,057b9d3
+First half vs second half of the period,kept (677),518,178,0.3436293436293436,both half-lags usable,final rules,,057b9d3
+Summer 2020 wave vs winter 2020-21 wave,quality-eligible (874),358,125,0.34916201117318435,both wave lags usable,final rules,,057b9d3
+no filter (all defined wave lags),,873,227,0.2600229095074456,,usable-filter ladder (waves),0.04484561073740404,057b9d3
+"r >= 0.4 in both, lag 1-59",,464,149,0.32112068965517243,,usable-filter ladder (waves),0.0518970658128974,057b9d3
+"r >= 0.5 in both, lag 1-59  (declared rule)",,358,125,0.34916201117318435,,usable-filter ladder (waves),0.12912323789080857,057b9d3
+"r >= 0.6 in both, lag 1-59",,221,89,0.40271493212669685,,usable-filter ladder (waves),0.1450868367334228,057b9d3
+"r >= 0.7 in both, lag 1-59",,120,53,0.44166666666666665,,usable-filter ladder (waves),0.24899317988886377,057b9d3
+"r >= 0.85 in both, lag 1-59",,18,12,0.6666666666666666,,usable-filter ladder (waves),0.14966557251402665,057b9d3

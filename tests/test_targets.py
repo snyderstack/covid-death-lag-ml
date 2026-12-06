@@ -403,3 +403,32 @@ def test_frozen_notebook_02_never_writes_results():
     nb = nbformat.read(Path(__file__).resolve().parent.parent / "notebooks" / "02_lag_targets_all.ipynb", 4)
     code = "\n".join(c.source for c in nb.cells if c.cell_type == "code")
     assert ".to_csv(" not in code
+
+
+# ---------------------------------------------------------------- saved precision
+
+
+@pytest.mark.skipif(not RESULTS.exists(), reason="results/lag_targets.csv not built yet")
+def test_saved_tables_reproduce_threshold_decisions():
+    """Correlations are saved at full precision, so recounting each cutoff row of
+    results/agreement.csv from results/lag_targets.csv gives the notebook's counts
+    (Lycoming County PA has summer r = 0.59996..., which a 4-decimal file rounded to 0.6000)."""
+    import re
+    t = pd.read_csv(RESULTS)
+    agr = pd.read_csv(RESULTS.parent / "agreement.csv")
+    q = t[~t["deaths_gap"] & ~t["state_excluded"]]
+    fin = q[q["lag_summer"].notna() & q["lag_winter"].notna()]
+    ladder = agr[agr["table"].str.startswith("usable-filter ladder")]
+    checked = 0
+    for _, row in ladder.iterrows():
+        m = re.search(r"r >= ([0-9.]+)", row["comparison"])
+        if m is None:
+            assert len(fin) == row["compared"]
+            continue
+        cut = float(m.group(1))
+        g = fin[(fin["r_summer"] >= cut) & (fin["r_winter"] >= cut)
+                & fin["lag_summer"].between(1, 59) & fin["lag_winter"].between(1, 59)]
+        assert len(g) == row["compared"], cut
+        checked += 1
+    assert checked >= 4
+    assert t.loc[t["fips"] == 42081, "r_summer"].iloc[0] < 0.6
