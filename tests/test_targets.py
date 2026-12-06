@@ -332,3 +332,20 @@ def test_validate_target_table_accepts_current_table_and_catches_tampering():
     bad.loc[fl, ["keep", "state_excluded"]] = [True, False]
     with pytest.raises(ValueError):
         validate_target_table(bad)
+
+
+# ---------------------------------------------------------------- review B4: custom cap
+
+
+def test_best_lag_at_a_custom_cap_is_not_usable():
+    """A planted 40-day delay searched only up to 30 days lands on the cap (30);
+    it must get the same edge treatment as 60 under the default search."""
+    from src.targets import wave_lags
+    t0 = pd.Timestamp("2020-03-01")
+    peaks = [(pd.Timestamp("2020-08-01") - t0).days, (pd.Timestamp("2021-01-01") - t0).days]
+    cases = _waves(n_days=600, centers=peaks, widths=(15, 20))
+    deaths = (cases.shift(40) * 0.02).bfill()
+    w = wave_lags(cases, deaths, max_lag=30)
+    assert w["lag_summer"] == 30 and w["lag_winter"] == 30
+    assert not w["usable_summer"] and not w["usable_winter"]
+    assert usable_lag(29, 0.9, max_lag=30) and not usable_lag(30, 0.9, max_lag=30)

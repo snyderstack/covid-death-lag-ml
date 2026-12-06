@@ -190,7 +190,9 @@ def half_case_date(cases_per100k: pd.Series, population: float,
 
 def usable_lag(lag, r, min_r: float = MIN_CORRELATION, max_lag: int = MAX_LAG) -> bool:
     """A lag estimate passes the same rules as the main target:
-    correlation >= 0.5 and 0 < lag < 60. (Fixed before split-half results were seen.)"""
+    correlation >= 0.5 and 0 < lag < ``max_lag`` (60 by default). A best lag
+    equal to the search cap is at the edge, whatever the cap is.
+    (Fixed before split-half results were seen.)"""
     return lag is not None and not pd.isna(r) and r >= min_r and 0 < lag < max_lag
 
 
@@ -214,7 +216,8 @@ def split_half_lags(cases_per100k: pd.Series, deaths_per100k: pd.Series,
     return {
         "split_date": split.date().isoformat(),
         "lag_h1": lag1, "r_h1": r1, "lag_h2": lag2, "r_h2": r2,
-        "usable_h1": usable_lag(lag1, r1), "usable_h2": usable_lag(lag2, r2),
+        "usable_h1": usable_lag(lag1, r1, max_lag=max_lag),
+        "usable_h2": usable_lag(lag2, r2, max_lag=max_lag),
     }
 
 
@@ -310,7 +313,7 @@ def wave_lags(cases_per100k: pd.Series, deaths_per100k: pd.Series,
                               window=window, min_lag=min_lag, max_lag=max_lag)
         out[f"lag_{name}"] = lag
         out[f"r_{name}"] = r
-        out[f"usable_{name}"] = usable_lag(lag, r)
+        out[f"usable_{name}"] = usable_lag(lag, r, max_lag=max_lag)
     return out
 
 

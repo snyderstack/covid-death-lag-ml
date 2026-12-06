@@ -186,3 +186,17 @@ def test_smoothing_missing_days_at_each_edge(window, left, right):
     s = smooth(pd.Series(np.ones(40)), window)
     assert int(s.iloc[:20].isna().sum()) == left
     assert int(s.iloc[20:].isna().sum()) == right
+
+
+# ---------------------------------------------------------------- review B4
+
+
+@pytest.mark.parametrize("window", [1, 7])
+def test_nonzero_constant_series_gives_undefined_correlation(window):
+    """Seven identical 0.1 values used to give r = 0 at a defined lag, because the
+    computed standard deviation was a tiny positive rounding error."""
+    idx = pd.date_range("2020-01-01", periods=30)
+    ramp = pd.Series(np.arange(30.0), index=idx)
+    flat = pd.Series(0.1, index=idx)
+    lag, r = estimate_lag(ramp, flat, min_lag=0, max_lag=0, window=window)
+    assert lag is None and np.isnan(r)

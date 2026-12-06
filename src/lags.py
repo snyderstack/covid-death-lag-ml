@@ -78,8 +78,20 @@ def lagged_pairs(
     return c[ok], d[ok]
 
 
+# A series whose spread is below this fraction of its magnitude is treated as
+# constant. Floating-point averaging of identical values can leave a spread of
+# ~1e-17 relative, which would otherwise give a meaningless r = 0.
+CONSTANT_RTOL = 1e-9
+
+
+def _is_constant(x: np.ndarray) -> bool:
+    spread = float(np.ptp(x))
+    return spread <= CONSTANT_RTOL * max(float(np.abs(x).max()), np.finfo(float).tiny)
+
+
 def _pearson(x: np.ndarray, y: np.ndarray) -> float:
-    if len(x) < 3 or x.std() == 0 or y.std() == 0:
+    """Pearson r, or NaN if fewer than 3 pairs or either series is constant."""
+    if len(x) < 3 or _is_constant(x) or _is_constant(y):
         return np.nan
     return float(np.corrcoef(x, y)[0, 1])
 
