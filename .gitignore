@@ -12,3 +12,4 @@ venv/
 !data/covid_county_population_usafacts.csv
 !data/ahrf2023.csv
 .ipynb_checkpoints/
+!results/*.csv
