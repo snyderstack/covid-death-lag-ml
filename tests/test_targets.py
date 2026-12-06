@@ -20,6 +20,12 @@ def data():
     return load_county_data(DATA_DIR)
 
 
+@pytest.fixture(scope="module")
+def data_as_dashboard():
+    """The dashboard does not complete the calendar; port-fidelity checks use the same input."""
+    return load_county_data(DATA_DIR, complete_calendar=False)
+
+
 # ---------------------------------------------------------------- peak-matching port
 
 # Matched (case peak, death peak, lag) pairs produced by the dashboard's own
@@ -36,7 +42,8 @@ DASHBOARD_REFERENCE = {
 
 
 @pytest.mark.parametrize("fips", sorted(DASHBOARD_REFERENCE))
-def test_peak_port_matches_dashboard(data, fips):
+def test_peak_port_matches_dashboard(data_as_dashboard, fips):
+    data = data_as_dashboard
     m = matched_peaks(data.cases_per100k[fips], data.deaths_per100k[fips],
                       data.counties.loc[fips, "population"])
     got = [(str(a.date()), str(b.date()), int(lag)) for a, b, lag in m.values]
@@ -349,3 +356,22 @@ def test_best_lag_at_a_custom_cap_is_not_usable():
     assert w["lag_summer"] == 30 and w["lag_winter"] == 30
     assert not w["usable_summer"] and not w["usable_winter"]
     assert usable_lag(29, 0.9, max_lag=30) and not usable_lag(30, 0.9, max_lag=30)
+
+
+# ---------------------------------------------------------------- review B1: Williamson County
+
+
+def test_williamson_county_peak_lag_under_calendar_policy(data, data_as_dashboard):
+    """Williamson County, IL: with the 14 missing 2023 dates filled (zero new reports)
+    the automatic case smoothing is 5 days and two peak pairs fall in the period;
+    on the file's own dates it was 14 days and none."""
+    from src.peaks import estimate_optimal_smoothing
+    f = 17199
+    pop = data.counties.loc[f, "population"]
+    assert estimate_optimal_smoothing(data.cases_per100k[f].to_numpy()) == 5
+    assert peak_lag(data.cases_per100k[f], data.deaths_per100k[f], pop,
+                    "2020-06-01", "2021-05-31") == (20.5, 2)
+    raw = data_as_dashboard
+    assert estimate_optimal_smoothing(raw.cases_per100k[f].to_numpy()) == 14
+    lag, n = peak_lag(raw.cases_per100k[f], raw.deaths_per100k[f], pop, "2020-06-01", "2021-05-31")
+    assert np.isnan(lag) and n == 0

@@ -12,6 +12,14 @@ column per date. This module
 5. divides by population to get daily new cases and deaths per 100,000.
 
 Output tables are "long in time": rows are dates, columns are FIPS codes.
+
+Calendar policy: dates are sorted and the daily calendar is completed. The
+USAFacts files skip 14 dates (2023-05-14 and 2023-05-30 to 2023-06-11). On a
+missing date the cumulative count is carried forward, so the date gets zero
+new reports and the next reported date carries the whole increment (as it did
+before completion). This keeps "one row = one calendar day", which the lag
+shifts and the peak method's smoothing rely on. It is a bookkeeping choice and
+says nothing about what was actually reported on the missing dates.
 """
 
 from __future__ import annotations
@@ -56,6 +64,7 @@ class CountyData:
     counties: pd.DataFrame
     negative_cases: pd.DataFrame | None = None
     negative_deaths: pd.DataFrame | None = None
+    filled_dates: tuple = ()
 
     def fips(self, name: str, state: str) -> int:
         """Look up a county's FIPS code from its name and two-letter state code.
@@ -84,16 +93,34 @@ def read_usafacts(data_dir: str | Path = "data"):
     return cases, deaths, population
 
 
-def _wide_to_time_by_fips(wide: pd.DataFrame) -> pd.DataFrame:
-    """Wide USAFacts table -> DataFrame with dates as rows and FIPS as columns."""
+def _wide_to_time_by_fips(wide: pd.DataFrame, complete_calendar: bool = True) -> pd.DataFrame:
+    """Wide USAFacts table -> DataFrame with dates as rows and FIPS as columns.
+
+    Dates are sorted. With ``complete_calendar`` (default) every missing date
+    between the first and last is added with the cumulative count carried
+    forward (see the module docstring). ``complete_calendar=False`` keeps the
+    file's own dates; it exists only to reproduce the dashboard, which does
+    not complete the calendar.
+    """
     out = wide.set_index("countyFIPS").drop(
         columns=[c for c in ID_COLUMNS if c != "countyFIPS"]
     )
     out = out.T
     out.index = pd.to_datetime(out.index)
+    if out.index.has_duplicates:
+        raise ValueError("duplicate dates in USAFacts table")
+    out = out.sort_index()
+    if complete_calendar:
+        out = out.reindex(pd.date_range(out.index.min(), out.index.max(), freq="D")).ffill()
     out.index.name = "date"
     out.columns.name = "fips"
     return out
+
+
+def missing_dates(wide: pd.DataFrame) -> list:
+    """Dates absent from a wide USAFacts table, between its first and last date."""
+    dates = pd.to_datetime([c for c in wide.columns if c not in ID_COLUMNS])
+    return list(pd.date_range(dates.min(), dates.max(), freq="D").difference(dates))
 
 
 def daily_from_cumulative(cumulative: pd.DataFrame):
@@ -127,7 +154,8 @@ def _daily_and_negative_mask(cumulative: pd.DataFrame):
 
 
 def build_county_data(
-    cases: pd.DataFrame, deaths: pd.DataFrame, population: pd.DataFrame
+    cases: pd.DataFrame, deaths: pd.DataFrame, population: pd.DataFrame,
+    complete_calendar: bool = True,
 ) -> CountyData:
     """Match the three raw tables on FIPS and compute daily per-100k rates.
 
@@ -153,8 +181,9 @@ def build_county_data(
     ) - {0}
     keep = sorted(keep)
 
-    cum_cases = _wide_to_time_by_fips(cases)[keep]
-    cum_deaths = _wide_to_time_by_fips(deaths)[keep]
+    cum_cases = _wide_to_time_by_fips(cases, complete_calendar)[keep]
+    cum_deaths = _wide_to_time_by_fips(deaths, complete_calendar)[keep]
+    filled = tuple(missing_dates(cases)) if complete_calendar else ()
     daily_cases, negmask_cases = _daily_and_negative_mask(cum_cases)
     daily_deaths, negmask_deaths = _daily_and_negative_mask(cum_deaths)
     neg_cases = negmask_cases.sum().astype(int)
@@ -176,7 +205,7 @@ def build_county_data(
     )
     counties.index.name = "fips"
     return CountyData(
-        cases_per100k, deaths_per100k, counties, negmask_cases, negmask_deaths
+        cases_per100k, deaths_per100k, counties, negmask_cases, negmask_deaths, filled
     )
 
 
@@ -202,9 +231,9 @@ def correction_flags(
     return out
 
 
-def load_county_data(data_dir: str | Path = "data") -> CountyData:
+def load_county_data(data_dir: str | Path = "data", complete_calendar: bool = True) -> CountyData:
     """Read the USAFacts files from ``data_dir`` and return a :class:`CountyData`."""
-    return build_county_data(*read_usafacts(data_dir))
+    return build_county_data(*read_usafacts(data_dir), complete_calendar=complete_calendar)
 
 
 def daily_reassigning_corrections(cumulative) -> np.ndarray:
@@ -235,4 +264,4 @@ def load_cumulative(data_dir: str | Path = "data"):
     """Raw cumulative cases and deaths (dates as rows, FIPS as columns), before
     differencing or clipping. Used for the correction-handling sensitivity check."""
     cases, deaths, _ = read_usafacts(data_dir)
-    return _wide_to_time_by_fips(cases), _wide_to_time_by_fips(deaths)
+    return _wide_to_time_by_fips(cases), _wide_to_time_by_fips(deaths)  # calendar completed

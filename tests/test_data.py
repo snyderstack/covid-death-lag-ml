@@ -225,3 +225,31 @@ def test_load_cumulative_matches_clipped_daily_where_no_corrections():
     _, cd = None, build_county_data(*read_usafacts(DATA_DIR))
     f = 42001  # Adams PA: 2028 -> 2047 on 2020-12-01
     assert cum_c.loc["2020-12-01", f] - cum_c.loc["2020-11-30", f] == 19
+
+
+# ---------------------------------------------------------------- review B1: calendar policy
+
+
+def test_missing_date_gets_zero_new_reports_and_dates_are_sorted():
+    # columns deliberately out of order, 2020-03-03 missing
+    rec = {"countyFIPS": 1001, "County Name": "A", "State": "AL", "StateFIPS": 1,
+           "2020-03-04": 30, "2020-03-01": 0, "2020-03-02": 10}
+    wide_tbl = pd.DataFrame([rec])
+    pop = pd.DataFrame({"countyFIPS": [1001], "County Name": ["A"], "State": ["AL"],
+                        "population": [100_000]})
+    cd = build_county_data(wide_tbl, wide_tbl, pop)
+    s = cd.cases_per100k[1001]
+    assert list(s.index) == list(pd.date_range("2020-03-01", "2020-03-04"))
+    assert list(s) == [0, 10, 0, 20]          # missing 03-03: 0; 03-04 carries the increment
+    assert cd.filled_dates == (pd.Timestamp("2020-03-03"),)
+    raw = build_county_data(wide_tbl, wide_tbl, pop, complete_calendar=False)
+    assert list(raw.cases_per100k[1001]) == [0, 10, 20]   # sorted, but no added row
+
+
+def test_real_files_have_14_filled_dates_and_a_complete_calendar():
+    cd = build_county_data(*read_usafacts(DATA_DIR))
+    assert len(cd.filled_dates) == 14
+    assert cd.filled_dates[0] == pd.Timestamp("2023-05-14")
+    assert pd.Timestamp("2023-05-30") in cd.filled_dates and pd.Timestamp("2023-06-11") in cd.filled_dates
+    idx = cd.cases_per100k.index
+    assert (idx.to_series().diff().dropna() == pd.Timedelta(days=1)).all()

@@ -50,6 +50,9 @@ Vaccination: share fully vaccinated (only if the period starts in 2021 or later)
       during which the county reported at least 500 cases, within the analysis window
 - [x] Florida excluded entirely: county death reporting stopped in early June 2021 (no Florida
       county death after 2021-06-03 in the data), inside the analysis window
+- [x] Calendar: dates sorted and the daily calendar completed; a missing date (14 in 2023)
+      gets zero new reports, the next reported date carries the increment (data/README.md)
+- [x] Population for rates and the 50,000 cutoff: USAFacts file = 2019 estimates
 - [x] Cross-validation grouped by state, so no state appears in both training and test folds
 - [x] Fixed random seed: 42
 - [x] Target: the cross-correlation lag. The Stage 2 gate comparing it with the dashboard's

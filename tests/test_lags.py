@@ -200,3 +200,11 @@ def test_nonzero_constant_series_gives_undefined_correlation(window):
     flat = pd.Series(0.1, index=idx)
     lag, r = estimate_lag(ramp, flat, min_lag=0, max_lag=0, window=window)
     assert lag is None and np.isnan(r)
+
+
+def test_non_daily_index_is_rejected():
+    """Review B1: a one-row shift must be one calendar day."""
+    idx = pd.date_range("2020-01-01", periods=40).delete(20)   # one date missing
+    c = pd.Series(np.arange(39.0), index=idx)
+    with pytest.raises(ValueError, match="consecutive calendar days"):
+        estimate_lag(c, c, min_lag=0, max_lag=5)

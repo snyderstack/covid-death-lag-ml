@@ -70,6 +70,7 @@ def lagged_pairs(
     """
     if not cases.index.equals(deaths.index):
         raise ValueError("cases and deaths must share the same date index")
+    _require_daily(cases.index)
     c = _prepare(cases, window, transform)
     d = _prepare(deaths, window, transform).shift(-lag)  # value on day t is deaths at t + lag
     c = c.loc[start:end].to_numpy()
@@ -87,6 +88,14 @@ CONSTANT_RTOL = 1e-9
 def _is_constant(x: np.ndarray) -> bool:
     spread = float(np.ptp(x))
     return spread <= CONSTANT_RTOL * max(float(np.abs(x).max()), np.finfo(float).tiny)
+
+
+def _require_daily(index) -> None:
+    """Lags are shifts by rows, so a row must be exactly one calendar day."""
+    idx = pd.DatetimeIndex(index)
+    if len(idx) > 1 and not (idx.to_series().diff().dropna() == pd.Timedelta(days=1)).all():
+        raise ValueError("date index must be consecutive calendar days (sorted, no gaps); "
+                         "load data with src.data.load_county_data, which completes the calendar")
 
 
 def _pearson(x: np.ndarray, y: np.ndarray) -> float:
