@@ -95,10 +95,10 @@ def test_zero_run_shorter_than_60_days_is_not_flagged():
 
 
 def test_gap_threshold_is_exactly_500_cases_and_60_days():
-    # Exactly 60 days and exactly 500 cases (population scaling: 200,000
-    # people, so a per-100k value of 500/60/2 per day is 500/60 cases/day).
-    per_day = 500 / 60 / 2
-    cases = _series([per_day] * 70)
+    # Exactly 60 days and exactly 500 whole cases in the run (20 days of 9 and
+    # 40 days of 8). Population 200,000, so per-100k = count / 2.
+    run_counts = [9] * 20 + [8] * 40
+    cases = _series([c / 2 for c in [9] * 10 + run_counts])
     deaths = _series([1.0] * 10 + [0.0] * 60)
     g = death_reporting_gap(cases, deaths, 200_000, cases.index[0], cases.index[-1])
     assert g["longest_zero_death_run"] == 60
@@ -163,7 +163,7 @@ def _waves(n_days=500, centers=(120, 330), widths=(20, 30), start="2020-03-01"):
 
 def test_half_case_date_with_constant_cases_is_the_midpoint():
     cases = _series([10.0] * 100)  # 100 days from 2020-06-01
-    split = half_case_date(cases, cases.index[0], cases.index[-1])
+    split = half_case_date(cases, 100_000, cases.index[0], cases.index[-1])
     assert split == cases.index[49]  # day 50 of 100 reaches exactly half
 
 
@@ -171,14 +171,14 @@ def test_half_case_date_follows_the_cases_not_the_calendar():
     # total 500; after day index 71 the running total is 50 + 22*9 = 248, after
     # index 72 it is 257, so half (250) is first reached at index 72.
     cases = _series([1.0] * 50 + [9.0] * 50)
-    split = half_case_date(cases, cases.index[0], cases.index[-1])
+    split = half_case_date(cases, 100_000, cases.index[0], cases.index[-1])
     assert split == cases.index[72]
 
 
 def test_split_halves_each_recover_a_known_lag():
     cases = _waves()
     deaths = (cases.shift(14) * 0.02).bfill()
-    res = split_half_lags(cases, deaths, "2020-05-01", "2021-03-01")
+    res = split_half_lags(cases, deaths, 100_000, "2020-05-01", "2021-03-01")
     assert res["lag_h1"] == 14 and res["lag_h2"] == 14
     assert res["usable_h1"] and res["usable_h2"]
 
@@ -268,3 +268,38 @@ def test_quality_eligible_ignores_main_period_lag():
                       "state_excluded": [False, False, True, False],
                       "low_correlation": [True, False, False, False]})
     assert quality_eligible(t).tolist() == [True, False, False, True]
+
+
+# ---------------------------------------------------------------- review fixes (A5, A6, B3)
+
+
+def test_half_case_date_exact_half_with_non_round_population():
+    """Exact half reached on day 3 (1+2+2 = 5 of 10 cases). With population
+    50,006, per-100k rates summed in floating point fall just below half."""
+    pop = 50_006
+    counts = [1, 2, 2, 3, 2]
+    cases = _series([c / pop * 1e5 for c in counts])
+    assert half_case_date(cases, pop, cases.index[0], cases.index[-1]) == cases.index[2]
+
+
+def test_half_case_date_garland_county_real_fixture(data):
+    """Review finding A5: Garland County, AR reaches exactly 5,096 of 10,192 cases
+    on 2020-12-23; the floating-point version chose 2020-12-24."""
+    f = 5051
+    split = half_case_date(data.cases_per100k[f], data.counties.loc[f, "population"])
+    assert split == pd.Timestamp("2020-12-23")
+
+
+@pytest.mark.parametrize("n_cases, flagged", [(499, False), (500, True), (501, True)])
+def test_gap_threshold_compares_whole_case_counts(n_cases, flagged):
+    """Review finding B3: population 50,006 and exactly 500 cases on one day used to
+    give 499.99999999999994 and no flag."""
+    pop = 50_006
+    idx = pd.date_range("2020-06-01", periods=70)
+    cases = pd.Series(0.0, index=idx)
+    cases.iloc[30] = n_cases / pop * 1e5
+    deaths = pd.Series(0.0, index=idx)
+    deaths.iloc[:5] = 1 / pop * 1e5
+    g = death_reporting_gap(cases, deaths, pop, idx[0], idx[-1])
+    assert g["cases_in_gap"] == n_cases
+    assert g["deaths_gap"] is flagged

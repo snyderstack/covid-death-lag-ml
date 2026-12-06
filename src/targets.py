@@ -40,6 +40,16 @@ EXCLUDED_STATES = {
            "analysis window (deaths read to 2021-07-30)."),
 }
 
+def to_counts(per100k: pd.Series, population: float) -> pd.Series:
+    """Per-100k daily values back to whole-number daily counts.
+
+    The rates were made by dividing integer counts by population, so rounding
+    recovers the integers exactly; comparisons with thresholds are then made
+    on integers, free of floating-point error.
+    """
+    return (per100k * population / 100_000).round().astype(np.int64)
+
+
 def analysis_window(start=PERIOD_START, end=PERIOD_END, max_lag=MAX_LAG):
     """Death dates used by the lag estimate for case days [start, end]:
     ``start`` to ``end + max_lag``. (Negative lags also read up to 14 days of
@@ -63,12 +73,11 @@ def death_reporting_gap(cases_per100k: pd.Series, deaths_per100k: pd.Series,
     most cases; 0 if no run is long enough).
     """
     start, end = pd.Timestamp(start), pd.Timestamp(end)
-    to_count = population / 100_000
     deaths = deaths_per100k.loc[start:end].to_numpy()
-    cases = (cases_per100k.loc[start:end] * to_count).to_numpy()
+    cases = to_counts(cases_per100k.loc[start:end], population).to_numpy()
 
     zero = deaths == 0
-    longest, most_cases = 0, 0.0
+    longest, most_cases = 0, 0
     i, n = 0, len(zero)
     while i < n:
         if zero[i]:
@@ -77,14 +86,14 @@ def death_reporting_gap(cases_per100k: pd.Series, deaths_per100k: pd.Series,
                 j += 1
             longest = max(longest, j - i)
             if j - i >= min_days:
-                most_cases = max(most_cases, float(cases[i:j].sum()))
+                most_cases = max(most_cases, int(cases[i:j].sum()))
             i = j
         else:
             i += 1
     return {
         "deaths_gap": bool(most_cases >= min_cases),
         "longest_zero_death_run": int(longest),
-        "cases_in_gap": round(most_cases, 1),
+        "cases_in_gap": most_cases,
     }
 
 
@@ -165,12 +174,18 @@ def method_agreement(targets: pd.DataFrame, days: int = AGREEMENT_DAYS) -> dict:
 # ----------------------------------------------------------- Step B3: reliability
 
 
-def half_case_date(cases_per100k: pd.Series, start=PERIOD_START, end=PERIOD_END) -> pd.Timestamp:
+def half_case_date(cases_per100k: pd.Series, population: float,
+                   start=PERIOD_START, end=PERIOD_END) -> pd.Timestamp:
     """First date in [start, end] by which at least half of the period's cases
-    had been reported."""
-    c = cases_per100k.loc[start:end]
-    cum = c.cumsum()
-    return cum.index[np.argmax(cum.to_numpy() >= cum.iloc[-1] / 2)]
+    had been reported.
+
+    Uses whole-number daily counts: the first date where
+    2 x (cumulative count) >= (period total). Summing floating-point rates
+    instead can fall just short of half on the exact-half day.
+    """
+    c = to_counts(cases_per100k.loc[start:end], population)
+    cum = c.cumsum().to_numpy()
+    return c.index[np.argmax(2 * cum >= cum[-1])]
 
 
 def usable_lag(lag, r, min_r: float = MIN_CORRELATION, max_lag: int = MAX_LAG) -> bool:
@@ -180,6 +195,7 @@ def usable_lag(lag, r, min_r: float = MIN_CORRELATION, max_lag: int = MAX_LAG) -
 
 
 def split_half_lags(cases_per100k: pd.Series, deaths_per100k: pd.Series,
+                    population: float,
                     start=PERIOD_START, end=PERIOD_END, window: int = WINDOW,
                     min_lag: int = MIN_LAG, max_lag: int = MAX_LAG) -> dict:
     """Estimate the lag separately in each half of the period.
@@ -190,7 +206,7 @@ def split_half_lags(cases_per100k: pd.Series, deaths_per100k: pd.Series,
     up to ``max_lag`` days past that half's end (so half 1's deaths overlap
     the start of half 2).
     """
-    split = half_case_date(cases_per100k, start, end)
+    split = half_case_date(cases_per100k, population, start, end)
     h2_start = split + pd.Timedelta(days=1)
     kw = dict(window=window, min_lag=min_lag, max_lag=max_lag)
     lag1, r1 = estimate_lag(cases_per100k, deaths_per100k, start, split, **kw)
@@ -232,7 +248,7 @@ def add_reliability_columns(targets: pd.DataFrame, data: CountyData,
         c, d = data.cases_per100k[fips], data.deaths_per100k[fips]
         sharp[fips] = peak_sharpness(c, d, out.loc[fips, "xcorr_lag"], start, end)
         if out.loc[fips, "keep"]:
-            halves[fips] = split_half_lags(c, d, start, end)
+            halves[fips] = split_half_lags(c, d, out.loc[fips, "population"], start, end)
     out = out.join(pd.DataFrame.from_dict(sharp, orient="index"))
     out = out.join(pd.DataFrame.from_dict(halves, orient="index"))
     for col in ["lag_h1", "lag_h2"]:

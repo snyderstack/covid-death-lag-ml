@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.lags import cross_correlation, estimate_lag, lagged_pairs, smooth
+from src.lags import TIE_TOLERANCE, best_lag, cross_correlation, estimate_lag, lagged_pairs, smooth
 
 SEED = 42
 TRUE_LAG = 14
@@ -153,3 +153,29 @@ def test_negative_lag_reads_deaths_before_start():
     start = pd.Timestamp("2020-06-01")
     c, d = lagged_pairs(cases, deaths, -14, start, "2021-01-31", window=1)
     assert d[0] == deaths.loc[start - pd.Timedelta(days=14)]
+
+
+# ---------------------------------------------------------------- review fix A6: ties
+
+
+def test_best_lag_picks_earliest_within_tolerance():
+    cc = pd.Series([0.50, 0.70, 0.70 + TIE_TOLERANCE / 10, 0.60], index=[3, 4, 5, 6])
+    assert best_lag(cc) == 4                      # near-tie: earliest wins
+    cc2 = pd.Series([0.50, 0.70, 0.70 + 1e-6, 0.60], index=[3, 4, 5, 6])
+    assert best_lag(cc2) == 5                     # real difference: larger wins
+    assert best_lag(pd.Series([np.nan, np.nan], index=[0, 1])) is None
+
+
+@pytest.mark.parametrize("fips, expected", [(6023, 48), (22063, 30)])
+@pytest.mark.parametrize("scale", [1.0, 3.7, 0.01])
+def test_exact_real_ties_return_earliest_lag_at_any_scale(fips, expected, scale):
+    """Review finding A6: Humboldt CA (48 vs 49) and Livingston LA (30 vs 31) have
+    exact summer-wave ties (checked with integer arithmetic). The earliest lag must
+    win, and a positive rescaling must not change that."""
+    from pathlib import Path
+    from src.data import load_county_data
+    data = load_county_data(Path(__file__).resolve().parent.parent / "data")
+    c = data.cases_per100k[fips] * scale
+    d = data.deaths_per100k[fips] * scale
+    lag, _ = estimate_lag(c, d, "2020-06-01", "2020-09-30", min_lag=-14, max_lag=60)
+    assert lag == expected

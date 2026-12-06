@@ -146,14 +146,32 @@ def estimate_lag(
     Returns
     -------
     (lag_days, correlation) :
-        The lag with the highest correlation, and that correlation. If several
-        lags tie, the smallest is returned. If no lag has a defined
-        correlation, returns ``(None, nan)``.
+        The lag with the highest correlation, and that correlation. Lags whose
+        correlation is within ``TIE_TOLERANCE`` of the maximum count as tied,
+        and the earliest (smallest) tied lag is returned. If no lag has a
+        defined correlation, returns ``(None, nan)``.
     """
     cc = cross_correlation(
         cases, deaths, start, end, window, min_lag, max_lag, transform
     )
-    if cc.isna().all():
+    best = best_lag(cc)
+    if best is None:
         return None, np.nan
-    best = int(cc.idxmax())  # idxmax skips NaN and returns the first maximum
     return best, float(cc.loc[best])
+
+
+# Correlations closer than this are treated as equal. Exact mathematical ties
+# (checked with integer arithmetic on two real counties) differ in floating
+# point by far less than this, while genuine differences between lags are far
+# larger (the smallest seen in practice are around 1e-6).
+TIE_TOLERANCE = 1e-10
+
+
+def best_lag(cc: pd.Series, tol: float = TIE_TOLERANCE):
+    """Earliest lag whose correlation is within ``tol`` of the maximum
+    (None if every value is NaN)."""
+    if cc.isna().all():
+        return None
+    top = cc.max()
+    tied = cc.index[cc >= top - tol]
+    return int(min(tied))
