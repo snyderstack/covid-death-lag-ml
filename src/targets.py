@@ -340,3 +340,39 @@ def wave_summary(targets: pd.DataFrame, subset: pd.Series | None = None,
     """Agreement between summer and winter lags (optionally within ``subset``)."""
     t = targets if subset is None else targets[subset]
     return pair_agreement(t, "lag_summer", "lag_winter", "usable_both_waves", days)
+
+
+# ----------------------------------------------------------- target table check
+
+REQUIRED_TARGET_COLUMNS = [
+    "fips", "state", "population", "xcorr_lag", "xcorr_r", "deaths_gap", "low_correlation",
+    "lag_at_edge", "state_excluded", "keep", "neg_any_days", "lag_h1", "lag_h2",
+    "usable_both_halves", "lag_summer", "lag_winter", "usable_both_waves",
+]
+
+
+def validate_target_table(t: pd.DataFrame) -> None:
+    """Raise ValueError unless ``t`` is a lag table built with the current rules.
+
+    Checks the expected columns are present (a table from an older notebook,
+    e.g. before the Florida exclusion or the wave columns, fails), FIPS are
+    unique, ``keep`` equals the current keep rule, no kept county is in an
+    excluded state, and every kept lag is in 1..MAX_LAG-1 with r >= 0.5.
+    """
+    cols = t.reset_index().columns if "fips" not in t.columns else t.columns
+    missing = [c for c in REQUIRED_TARGET_COLUMNS if c not in cols]
+    if missing:
+        raise ValueError(f"lag table is missing columns {missing}; rebuild it with notebook 05")
+    df = t.reset_index() if "fips" not in t.columns else t
+    if not df["fips"].is_unique:
+        raise ValueError("duplicate FIPS in lag table")
+    rule = (~df["deaths_gap"].astype(bool) & ~df["low_correlation"].astype(bool)
+            & ~df["lag_at_edge"].astype(bool) & ~df["state_excluded"].astype(bool))
+    if not (df["keep"].astype(bool) == rule).all():
+        raise ValueError("keep column does not match the current keep rule")
+    kept = df[df["keep"].astype(bool)]
+    if kept["state"].isin(list(EXCLUDED_STATES)).any():
+        raise ValueError("a kept county is in an excluded state")
+    lag = kept["xcorr_lag"].astype(float)
+    if not (((lag > 0) & (lag < MAX_LAG)).all() and (kept["xcorr_r"] >= MIN_CORRELATION).all()):
+        raise ValueError("a kept county violates the lag-range or correlation rule")

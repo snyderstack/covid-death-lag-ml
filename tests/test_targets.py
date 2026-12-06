@@ -310,3 +310,25 @@ def test_gap_threshold_compares_whole_case_counts(n_cases, flagged):
     g = death_reporting_gap(cases, deaths, pop, idx[0], idx[-1])
     assert g["cases_in_gap"] == n_cases
     assert g["deaths_gap"] is flagged
+
+
+# ---------------------------------------------------------------- review fix B5
+
+
+def test_validate_target_table_rejects_frozen_stage2_table():
+    from src.targets import validate_target_table
+    frozen = Path(__file__).resolve().parent.parent / "results" / "lag_targets_stage2_frozen.csv"
+    with pytest.raises(ValueError, match="missing columns"):
+        validate_target_table(pd.read_csv(frozen))
+
+
+@pytest.mark.skipif(not RESULTS.exists(), reason="results/lag_targets.csv not built yet")
+def test_validate_target_table_accepts_current_table_and_catches_tampering():
+    from src.targets import validate_target_table
+    t = pd.read_csv(RESULTS)
+    validate_target_table(t)
+    bad = t.copy()
+    fl = bad.index[bad["state"] == "FL"][0]
+    bad.loc[fl, ["keep", "state_excluded"]] = [True, False]
+    with pytest.raises(ValueError):
+        validate_target_table(bad)
