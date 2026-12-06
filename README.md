@@ -27,8 +27,9 @@ its result was seen (at least 50% of counties agreeing within 7 days):
 
 \*Spearman–Brown reliability, 2r / (1 + r): roughly the share of the lag's variation across
 counties that is repeatable signal rather than noise. It is also an approximate ceiling on the
-R² any model can reach. For the peak-matching comparison, 312 of the 489 counties had only one
-matched pair of peaks, so that check is weak on both sides.
+R² any model can reach. For the peak-matching comparison, counties with no peak-method lag
+count as not agreeing, and the correlation uses the 436 counties that had both lags; 312 of
+the 489 had only one matched pair of peaks, so that check is weak on both sides.
 
 **2. What repeats is mostly state-level.** Among the 677 counties kept after quality rules
 (Florida excluded because its county death reporting stopped in early June 2021), the median
