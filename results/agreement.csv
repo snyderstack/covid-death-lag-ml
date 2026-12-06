@@ -1,0 +1,10 @@
+comparison,cohort,compared,agree within 7 days,share,note,table,corr,source_commit
+"Peak matching vs cross-correlation (same period, different method)",kept (677),677,256,0.3781,counties with no peak pair count as disagreeing,final rules,,8b60b03
+"Peak matching vs cross-correlation, paired only",kept (677),614,256,0.4169,counties with a peak lag only,final rules,,8b60b03
+First half vs second half of the period,kept (677),518,178,0.3436,both half-lags usable,final rules,,8b60b03
+Summer 2020 wave vs winter 2020-21 wave,quality-eligible (874),358,125,0.3492,both wave lags usable,final rules,,8b60b03
+no filter (all defined wave lags),,873,227,0.2600,,usable-filter ladder (waves),0.0448,8b60b03
+"r >= 0.4 in both, lag 1-59",,464,149,0.3211,,usable-filter ladder (waves),0.0519,8b60b03
+"r >= 0.5 in both, lag 1-59  (declared rule)",,358,125,0.3492,,usable-filter ladder (waves),0.1291,8b60b03
+"r >= 0.6 in both, lag 1-59",,221,89,0.4027,,usable-filter ladder (waves),0.1451,8b60b03
+"r >= 0.7 in both, lag 1-59",,120,53,0.4417,,usable-filter ladder (waves),0.2490,8b60b03
