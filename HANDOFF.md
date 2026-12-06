@@ -521,3 +521,80 @@ Template:
   1. Fix the reproduced-but-unrequested items above (B1, B4, B6, B7, C), or record them as
      known limitations?
   2. Merge `review-fixes` into `stage2-4` (and later main)? Not done, per instructions.
+
+## 2026-12-06, Claude Opus 5.5 (Claude Code), builder (second review pass, branch `review-fixes`)
+- Source: Caden's decisions on the remaining review items (B1, B4, B6, B7, section C) plus two
+  reproducibility details. I checked each reported problem before fixing it:
+  - **B1:** your result reproduced exactly. With the 14 missing 2023 dates filled, 4 kept
+    peak estimates change (Weld CO 30 → 29; Williamson IL none → 20.5 from 2 pairs, case
+    smoothing 14 → 5 days; Bernalillo NM 39 → 40; Dallas TX 3.5 → 4.5), and the paired
+    denominator goes 614 → 615 with 256 agreeing.
+  - **B7:** reproduced: a table missing one kept county (989 rows / 676 kept) and a 2.5-day lag
+    were both accepted.
+  - **Notebook 02:** fails on the current branch in section 8 (`corr_halves`).
+  - **Precision:** Lycoming PA r_summer = 0.5999556954 was saved as 0.6000.
+  - **Population vintage:** confirmed independently. All 3,142 USAFacts populations equal
+    the AHRF 2019 estimate (`f1198419`), the total is 328,239,523, and 11/10 counties would
+    cross the cutoff with 2020 census counts.
+- What I changed (one commit each):
+  1. **B4:** a constant series now gives an undefined correlation (spread below 1e-9 of its
+     magnitude), and the usable rule uses the actual search cap, so a best lag at a custom
+     cap of 30 is at the edge. Regression tests; the constant test fails on the old code.
+  2. **B6:** `run_nested_cv` aligns Series targets and state labels to `X` by FIPS, rejects a
+     different county set or a wrong-length array, and returns predictions indexed by FIPS.
+     Tested with shuffled, nonconsecutive FIPS and permuted inputs.
+  3. **B1, calendar policy:** dates are sorted and the daily calendar completed. A missing
+     date gets zero new reports (cumulative carried forward); the next reported date carries
+     the increment. The lag functions reject a non-daily index. Documented in
+     `data/README.md` and PLAN.md. Tests: synthetic missing and unsorted dates, the 14 real
+     filled dates, a non-daily index, and Williamson County (5-day smoothing, 20.5 from 2
+     pairs; 14 days and none without filling). The dashboard-fidelity test now loads data
+     without calendar completion, as the dashboard does.
+  4. **B7:** `validate_target_table(t, data)` requires the table's counties to equal exactly
+     the eligible counties derived from freshly loaded data, and whole-number lags in every
+     lag column. Tests for both reported failures.
+  5. **Section C:** documented the 2019 population vintage (data/README.md, README, PLAN.md)
+     and the PCP definition as verified by the review against the AHRF technical dictionary
+     (excludes hospital residents and physicians aged 75+). The dictionary isn't in the repo.
+     Plot-bin ordering and other minor cleanup deferred, as decided.
+  6. **Notebook 02:** `scripts/replay_stage2_frozen.sh` replays it with its original code in
+     a temporary git worktree (code at `6969d63`, notebook from `5457076`). It checks the
+     output against `results/lag_targets_stage2_frozen.csv` byte for byte and never touches
+     the working copy. **Verified: OK** (about 3 minutes; run three times while developing
+     the script). Notebook 02's save cell no longer writes anything; its note explains the
+     current-branch error and gives the command. Test: the notebook contains no `.to_csv`.
+  7. **Precision:** notebooks 05 and 06 save results at full precision. A test recounts every
+     cutoff row of `results/agreement.csv` from `results/lag_targets.csv`. Wording: unfiltered
+     wave r = 0.045; "none of the tested cutoffs from 0.4 through 0.7 reached 50%"; a 0.85 row
+     (12 of 18) is shown as a selection illustration, and the gate is unchanged.
+  - Notebooks 05 and 06 re-run; README updated, including a "Reproducing" paragraph.
+  - Nothing installed; no files deleted. The temporary replay worktrees were created and
+    removed outside the repository by the script.
+- **Every number that changed:**
+  - **Peak-method lags** (`results/lag_targets.csv`, calendar policy):
+    - Weld CO (08123) 30 → 29;
+    - Williamson IL (17199) none → 20.5, peak_pairs 0 → 2;
+    - Bernalillo NM (35001) 39 → 40;
+    - Dallas TX (48113) 3.5 → 4.5;
+    - Cuyahoga OH (39035) 74 → none, peak_pairs 1 → 0 (not kept: main lag at the 60-day
+      edge).
+    - No other column changed for any county. The constant-series fix changed no real value.
+  - **Peak agreement (final rules):** paired 256/614 = 41.7% → **256/615 = 41.6%**; all kept
+    still 256/677 = 37.8%; correlation 0.4404 → 0.4403 (615 pairs).
+  - **Precision:** saved values now carry full precision (e.g., Lycoming r_summer
+    0.6000 → 0.5999556953875573), so the 0.6-cutoff count from the saved CSV is 221 (it was
+    222 when recounted from the 4-decimal file).
+  - **Wording:** unfiltered wave correlation reported as 0.045 (was 0.05). New ladder row: r ≥
+    0.85, 12 of 18 (66.7%).
+  - **Unchanged:** halves 178/518, waves 125/358 (r 0.129123), unfiltered 227/873, ICC 0.441
+    (0.253–0.559), reporting correlations, and all model metrics and features (pooled MAE/R²:
+    mean 9.85555/−0.03194, linear 10.33082/−0.17084, forest 10.06261/−0.07528, boosting
+    10.09975/−0.07649).
+- Test results (`pytest`, 2026-12-06): **100 passed, 0 failed** in about 2 minutes (test_data
+  15, test_lags 30, test_models 12, test_targets 37, test_variance 6).
+- Still open (deferred by decision): section C plot-bin ordering (`rank(method="first")`), the
+  14-day/log sensitivity denominators, and feature-builder checks for zero denominators; the
+  100-split experiment is not added. B9 (the timing of the first two gate thresholds can't be
+  proven from the repository) remains a stated limit.
+- Merge: per Caden's note, `review-fixes` is merged into `stage2-4` after this entry; main is
+  untouched.
