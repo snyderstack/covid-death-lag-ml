@@ -53,40 +53,70 @@ def model_specs(seed: int = SEED) -> dict:
     }
 
 
-def run_nested_cv(X: pd.DataFrame, y: pd.Series, groups: pd.Series, seed: int = SEED):
+def _align(X: pd.DataFrame, values, name: str) -> pd.Series:
+    """Line ``values`` up with the rows of ``X``.
+
+    A pandas Series is aligned by index (county FIPS): it must contain exactly
+    the same counties as ``X``, in any order. Anything else (list, array) is
+    taken in the order of ``X`` and must have the same length.
+    """
+    if isinstance(values, pd.Series):
+        if values.index.has_duplicates:
+            raise ValueError(f"{name} has duplicate index values")
+        if set(values.index) != set(X.index):
+            raise ValueError(f"{name} index does not contain the same counties as X")
+        return values.reindex(X.index)
+    values = np.asarray(values)
+    if len(values) != len(X):
+        raise ValueError(f"{name} has {len(values)} values but X has {len(X)} rows")
+    return pd.Series(values, index=X.index)
+
+
+def run_nested_cv(X: pd.DataFrame, y, groups, seed: int = SEED):
     """Nested, state-grouped cross-validation of every model.
+
+    ``X`` is indexed by county (FIPS, unique). ``y`` and ``groups`` may be
+    Series indexed by county, in which case they are aligned to ``X`` by index
+    (a different set of counties is an error), or plain arrays in ``X``'s row
+    order.
 
     Returns
     -------
     per_fold : DataFrame, one row per (model, fold): n_test, n_test_states,
         MAE, R2 (computed on that fold's test counties), best_params.
-    predictions : DataFrame indexed like X, one out-of-fold prediction column
-        per model, plus ``fold`` and ``y``.
+    predictions : DataFrame indexed by ``X``'s county index, one out-of-fold
+        prediction column per model, plus ``fold`` and ``y``.
     """
-    X = X.reset_index(drop=True)
-    y = pd.Series(np.asarray(y, dtype=float))
-    groups = np.asarray(groups)
-    folds = outer_folds(groups, seed=seed)
-    preds = pd.DataFrame({"y": y, "fold": -1})
+    if X.index.has_duplicates:
+        raise ValueError("X has duplicate county index values")
+    y_s = _align(X, y, "y").astype(float)
+    g_s = _align(X, groups, "groups")
+    index = X.index
+    Xp = X.reset_index(drop=True)            # positional from here on
+    yp = y_s.reset_index(drop=True)
+    gp = g_s.to_numpy()
+    folds = outer_folds(gp, seed=seed)
+    preds = pd.DataFrame({"y": yp, "fold": -1})
     rows = []
     for name, (est, grid) in model_specs(seed).items():
         preds[name] = np.nan
         for k, (tr, te) in enumerate(folds):
             if grid is None:
-                model = est.fit(X.iloc[tr], y.iloc[tr])
+                model = est.fit(Xp.iloc[tr], yp.iloc[tr])
                 best = {}
             else:
                 search = GridSearchCV(est, grid, cv=inner_cv(seed),
                                       scoring="neg_mean_absolute_error", n_jobs=1)
-                search.fit(X.iloc[tr], y.iloc[tr], groups=groups[tr])
+                search.fit(Xp.iloc[tr], yp.iloc[tr], groups=gp[tr])
                 model, best = search.best_estimator_, search.best_params_
-            p = model.predict(X.iloc[te])
+            p = model.predict(Xp.iloc[te])
             preds.loc[te, name] = p
             preds.loc[te, "fold"] = k
             rows.append({"model": name, "fold": k, "n_test": len(te),
-                         "n_test_states": len(set(groups[te])),
-                         "MAE": mean_absolute_error(y.iloc[te], p),
-                         "R2": r2_score(y.iloc[te], p), "best_params": best})
+                         "n_test_states": len(set(gp[te])),
+                         "MAE": mean_absolute_error(yp.iloc[te], p),
+                         "R2": r2_score(yp.iloc[te], p), "best_params": best})
+    preds.index = index
     return pd.DataFrame(rows), preds
 
 

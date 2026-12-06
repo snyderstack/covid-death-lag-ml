@@ -129,3 +129,37 @@ def test_build_features_takes_no_target_input():
     from src.features import build_features
     params = list(inspect.signature(build_features).parameters)
     assert params == ["fips_state", "data_dir"]
+
+
+# ---------------------------------------------------------------- review B6: county identity
+
+
+def _fips_indexed(seed=7):
+    X, y, states = _synthetic(n_states=20, per_state=6)
+    rng = np.random.default_rng(seed)
+    fips = rng.choice(np.arange(1001, 60000), size=len(X), replace=False)  # nonconsecutive
+    order = rng.permutation(len(X))                                         # shuffled
+    X.index = fips; y.index = fips; states.index = fips
+    return X.iloc[order], y.iloc[order], states.iloc[order]
+
+
+def test_predictions_keep_fips_and_permuted_inputs_are_aligned():
+    X, y, states = _fips_indexed()
+    _, ref = M.run_nested_cv(X, y, states)
+    assert list(ref.index) == list(X.index)                  # FIPS preserved, X's order
+    assert (ref["y"] == y.reindex(X.index)).all()
+    y_perm = y.sample(frac=1, random_state=1)                # same counties, other order
+    g_perm = states.sample(frac=1, random_state=2)
+    per_fold, got = M.run_nested_cv(X, y_perm, g_perm)
+    pd.testing.assert_frame_equal(got, ref)
+
+
+def test_mismatched_or_wrong_length_targets_are_rejected():
+    X, y, states = _fips_indexed()
+    with pytest.raises(ValueError, match="same counties"):
+        M.run_nested_cv(X, y.iloc[1:], states)
+    other = y.copy(); other.index = other.index + 100_000
+    with pytest.raises(ValueError, match="same counties"):
+        M.run_nested_cv(X, other, states)
+    with pytest.raises(ValueError, match="values but X has"):
+        M.run_nested_cv(X, y.to_numpy()[1:], states)
