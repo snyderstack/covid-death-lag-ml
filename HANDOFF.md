@@ -387,3 +387,31 @@ Template:
 - Suggested next step: the write-up (revised stage 7). Its spine could be the three reliability
   checks, the state variance split, and the confirmatory null, with the limitations above stated
   plainly.
+
+## 2026-12-06, Claude Opus 5.5 (Claude Code), builder (final step: records and README)
+- What I did:
+  - Added a frozen-record note to the top of `notebooks/01_lag_targets.ipynb` (run at commit
+    65319dd with the Stage 1 settings; not re-run), matching the note on notebook 02.
+  - Added a **Results** section to README.md. It leads with reliability: a table of the three
+    checks (method agreement 38.2% of 489; split-half 34.9% of 545, r = 0.17, reliability 0.30;
+    summer vs. winter 34.9% of 358, r = 0.13, reliability 0.23). It then covers the state share
+    of variance (ICC 0.44, 95% CI 0.25–0.56) with the corrections association, a model table
+    against the ≈ 0.30 ceiling (R²: mean −0.03, linear −0.17, forest −0.08, boosting −0.08),
+    and the caveats: the summer–winter shift, selection of usable lags, weak power with 49
+    states, shorter windows, and other explanations for the state pattern.
+  - Added a **Future work** line: compare the state pattern with documented state
+    death-reporting practices.
+  - **Revised the README's opening line**, which still said the project predicts lags "from
+    demographic, healthcare, and vaccination features." Vaccination features were never used,
+    and the results don't support "predicting," so it now describes the reliability question.
+    Updated the Status line to "analysis complete through the confirmatory models; write-up
+    pending." Please check that the new wording reads as you want it to.
+  - Nothing new installed; no files deleted.
+- Files changed: notebooks/01_lag_targets.ipynb (note cell only), README.md, HANDOFF.md.
+- Test results (`pytest`, 2026-12-06): **66 passed, 0 failed** in about 79 s.
+- Open questions for Caden: the three from the previous entry still stand (lead the write-up
+  with the state pattern? summer–winter shift as a finding or a caveat? keep notebook 01
+  frozen, now marked). Also: should `stage2-4` be merged into main? I haven't opened a PR or
+  touched main.
+- Suggested next step: review the README Results section, then start the write-up (stage 7 in
+  PLAN.md).
