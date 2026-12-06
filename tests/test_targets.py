@@ -395,3 +395,11 @@ def test_williamson_county_peak_lag_under_calendar_policy(data, data_as_dashboar
     assert estimate_optimal_smoothing(raw.cases_per100k[f].to_numpy()) == 14
     lag, n = peak_lag(raw.cases_per100k[f], raw.deaths_per100k[f], pop, "2020-06-01", "2021-05-31")
     assert np.isnan(lag) and n == 0
+
+
+def test_frozen_notebook_02_never_writes_results():
+    """A current-branch run of the frozen notebook must not write into results/."""
+    import nbformat
+    nb = nbformat.read(Path(__file__).resolve().parent.parent / "notebooks" / "02_lag_targets_all.ipynb", 4)
+    code = "\n".join(c.source for c in nb.cells if c.cell_type == "code")
+    assert ".to_csv(" not in code
