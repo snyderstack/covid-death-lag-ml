@@ -5,8 +5,9 @@ using scikit-learn. Extension of my physics senior thesis at Gettysburg College.
 
 Data come from my COVID-19 county dashboard: https://github.com/snyderstack/covid_dashboard
 
-Status: analysis complete through the confirmatory models; write-up pending. See `PLAN.md` for
-the question, decisions, and progress, and `HANDOFF.md` for the log of each work session.
+Status: complete. The analysis, an independent review (`reviews/independent_review.md`), and
+the fixes it called for are done. See `PLAN.md` for the question and decisions, and `HANDOFF.md`
+for the log of each work session.
 
 ## Results
 
@@ -115,7 +116,7 @@ code and check `results/lag_targets_stage2_frozen.csv` byte for byte, run
   of death vs. date of report, death-certificate review, backlog releases).
 
 ## Layout
-- `data/`       input files (USAFacts and AHRF CSVs are committed; vaccination CSV is downloaded separately; see `data/README.md`)
+- `data/`       input files (USAFacts and AHRF CSVs, all committed; see `data/README.md`)
 - `notebooks/`  step-by-step exploration, one notebook per stage
 - `src/`        reusable code once a notebook step is settled
 - `tests/`      checks that the pipeline must pass
