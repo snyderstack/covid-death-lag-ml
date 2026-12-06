@@ -13,8 +13,9 @@ from src.features import FEATURES
 ROOT = Path(__file__).resolve().parent.parent
 FEATURES_CSV = ROOT / "results" / "features.csv"
 TARGETS_CSV = ROOT / "results" / "lag_targets.csv"
-LEAKY_WORDS = ("lag", "xcorr", "death", "case", "peak", "keep", "corr", "usable",
-               "split", "sharp", "gap", "neg_", "r_")
+# Name tokens (split on "_") that would mean a column came from cases, deaths, or lags.
+LEAKY_TOKENS = {"lag", "xcorr", "death", "deaths", "case", "cases", "peak", "keep", "corr",
+                "usable", "split", "sharpness", "gap", "neg", "r", "h1", "h2", "summer", "winter"}
 
 
 def _synthetic(n_states=30, per_state=12, seed=42, signal=True):
@@ -112,8 +113,15 @@ def test_feature_table_one_row_per_county_and_no_leakage():
     assert set(f["fips"]) == set(t["fips"])           # one row per eligible county
     assert list(f.columns) == ["fips", "state"] + FEATURES + ["source_commit"]
     for col in f.columns:
-        assert not any(w in col.lower() for w in LEAKY_WORDS), col
+        assert not (set(col.lower().split("_")) & LEAKY_TOKENS), col
     assert not f[FEATURES].isna().any().any()
+
+
+def test_leak_check_catches_target_columns():
+    for bad in ["xcorr_lag", "r_h1", "deaths_gap", "lag_summer", "neg_case_days"]:
+        assert set(bad.split("_")) & LEAKY_TOKENS, bad
+    for ok in FEATURES:
+        assert not (set(ok.split("_")) & LEAKY_TOKENS), ok
 
 
 def test_build_features_takes_no_target_input():
