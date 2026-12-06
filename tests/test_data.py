@@ -1,0 +1,151 @@
+"""Tests for src/data.py: FIPS matching, negative corrections, per-100k values."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.data import build_county_data, daily_from_cumulative, read_usafacts
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+DATES = ["2020-03-01", "2020-03-02", "2020-03-03", "2020-03-04"]
+
+
+def wide(rows):
+    """Build a tiny USAFacts-style wide table from (fips, name, state, values)."""
+    records = []
+    for fips, name, state, values in rows:
+        rec = {"countyFIPS": fips, "County Name": name, "State": state, "StateFIPS": 0}
+        rec.update(dict(zip(DATES, values)))
+        records.append(rec)
+    return pd.DataFrame(records)
+
+
+@pytest.fixture
+def toy_tables():
+    """Two "Adams County" rows in different states, a statewide-unallocated row,
+    deaths listed in a different row order than cases, and a population row for
+    a county that is in neither the case nor the death file."""
+    cases = wide(
+        [
+            (0, "Statewide Unallocated", "PA", [0, 1, 2, 3]),
+            (17001, "Adams County ", "IL", [0, 10, 30, 60]),
+            (42001, "Adams County ", "PA", [5, 5, 25, 20]),
+        ]
+    )
+    deaths = wide(
+        [
+            (42001, "Adams County ", "PA", [0, 0, 1, 2]),
+            (0, "Statewide Unallocated", "PA", [0, 0, 0, 0]),
+            (17001, "Adams County ", "IL", [0, 0, 0, 3]),
+        ]
+    )
+    population = pd.DataFrame(
+        {
+            "countyFIPS": [0, 42001, 17001, 99999],
+            "County Name": ["Statewide Unallocated", "Adams County", "Adams County", "Nowhere"],
+            "State": ["PA", "PA", "IL", "XX"],
+            "population": [0, 200_000, 50_000, 1_000],
+        }
+    )
+    return cases, deaths, population
+
+
+# ---------------------------------------------------------------- FIPS matching
+
+
+def test_toy_fips_matching_keeps_each_county_once(toy_tables):
+    cd = build_county_data(*toy_tables)
+    assert list(cd.counties.index) == [17001, 42001]
+    assert list(cd.cases_per100k.columns) == [17001, 42001]
+    assert list(cd.deaths_per100k.columns) == [17001, 42001]
+
+
+def test_toy_fips_matching_aligns_by_code_not_row_order(toy_tables):
+    cd = build_county_data(*toy_tables)
+    # Adams PA deaths: cumulative 0,0,1,2 -> daily 0,0,1,1; per 100k with pop 200,000
+    np.testing.assert_allclose(cd.deaths_per100k[42001], [0, 0, 0.5, 0.5])
+    # Adams IL deaths: cumulative 0,0,0,3 -> daily 0,0,0,3; pop 50,000
+    np.testing.assert_allclose(cd.deaths_per100k[17001], [0, 0, 0, 6.0])
+    assert cd.counties.loc[42001, "state"] == "PA"
+    assert cd.counties.loc[17001, "population"] == 50_000
+
+
+def test_duplicate_fips_is_an_error(toy_tables):
+    cases, deaths, population = toy_tables
+    cases = pd.concat([cases, cases.iloc[[1]]], ignore_index=True)
+    with pytest.raises(ValueError, match="duplicate FIPS"):
+        build_county_data(cases, deaths, population)
+
+
+@pytest.fixture(scope="module")
+def real():
+    raw = read_usafacts(DATA_DIR)
+    return raw, build_county_data(*raw)
+
+
+def test_real_fips_matching_never_loses_or_duplicates(real):
+    (cases, deaths, population), cd = real
+    pop = population.set_index("countyFIPS")["population"]
+    expected = {f for f in cases["countyFIPS"] if f != 0 and pop.get(f, 0) > 0}
+
+    for table in (cd.cases_per100k, cd.deaths_per100k):
+        assert not table.columns.duplicated().any()
+        assert set(table.columns) == expected
+    assert not cd.counties.index.duplicated().any()
+    assert set(cd.counties.index) == expected
+    # Every non-zero FIPS in the case file has a population, so none are lost.
+    assert expected == set(cases["countyFIPS"]) - {0}
+    assert len(expected) == 3142
+
+
+def test_real_lookup_distinguishes_same_named_counties(real):
+    _, cd = real
+    assert cd.fips("Adams County", "PA") == 42001
+    assert cd.fips("Adams", "IL") == 17001
+    with pytest.raises(KeyError):
+        cd.fips("Adams County", "ZZ")
+
+
+# ---------------------------------------------------------------- daily values
+
+
+def test_negative_corrections_set_to_zero_and_counted():
+    cum = pd.DataFrame(
+        {1: [0, 5, 3, 8, 8, 7], 2: [1, 2, 3, 4, 5, 6]},
+        index=pd.date_range("2020-03-01", periods=6),
+    )
+    daily, neg = daily_from_cumulative(cum)
+    assert list(daily[1]) == [0, 5, 0, 5, 0, 0]  # -2 and -1 became 0
+    assert list(daily[2]) == [1, 1, 1, 1, 1, 1]  # first day = its cumulative value
+    assert neg.to_dict() == {1: 2, 2: 0}
+    assert (daily >= 0).all().all()
+
+
+def test_real_series_have_no_negative_values(real):
+    _, cd = real
+    assert (cd.cases_per100k >= 0).all().all()
+    assert (cd.deaths_per100k >= 0).all().all()
+
+
+# ---------------------------------------------------------------- per 100k by hand
+
+
+def test_per100k_adams_county_pa_by_hand(real):
+    """Adams County PA (FIPS 42001), population 103,009 in the USAFacts file.
+
+    Cumulative cases read straight from covid_confirmed_usafacts.csv:
+        2020-11-30: 2028   2020-12-01: 2047   2020-12-02: 2096
+    So new cases were 19 on 12-01 and 49 on 12-02, and per 100,000 people:
+        19 / 103009 * 100000 = 18.4450...
+        49 / 103009 * 100000 = 47.5687...
+    """
+    (cases, _, population), cd = real
+    row = cases.loc[cases["countyFIPS"] == 42001].iloc[0]
+    assert (row["2020-11-30"], row["2020-12-01"], row["2020-12-02"]) == (2028, 2047, 2096)
+    assert population.set_index("countyFIPS").loc[42001, "population"] == 103009
+
+    s = cd.cases_per100k[42001]
+    assert s.loc["2020-12-01"] == pytest.approx(18.4450, abs=1e-4)
+    assert s.loc["2020-12-02"] == pytest.approx(47.5687, abs=1e-4)

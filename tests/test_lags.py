@@ -1,0 +1,94 @@
+"""Tests for src/lags.py using synthetic series where the true lag is known."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.lags import cross_correlation, estimate_lag, smooth
+
+SEED = 42
+TRUE_LAG = 14
+
+
+def make_cases(n_days=500, seed=SEED):
+    """Three epidemic-like waves of different widths and heights, plus noise.
+
+    Waves of different shapes matter: a perfectly periodic signal would
+    correlate equally well at several lags.
+    """
+    rng = np.random.default_rng(seed)
+    t = np.arange(n_days)
+    waves = (
+        30 * np.exp(-0.5 * ((t - 90) / 15) ** 2)
+        + 60 * np.exp(-0.5 * ((t - 250) / 30) ** 2)
+        + 20 * np.exp(-0.5 * ((t - 400) / 10) ** 2)
+    )
+    values = np.clip(waves + rng.normal(0, 1.0, n_days), 0, None)
+    index = pd.date_range("2020-03-01", periods=n_days, freq="D")
+    return pd.Series(values, index=index)
+
+
+def shifted_deaths(cases, lag=TRUE_LAG, fatality=0.02):
+    """Deaths = a fixed fraction of cases from exactly `lag` days earlier."""
+    return (cases.shift(lag) * fatality).fillna(0.0)
+
+
+def test_exact_14_day_shift_is_recovered():
+    cases = make_cases()
+    lag, corr = estimate_lag(cases, shifted_deaths(cases))
+    assert lag == TRUE_LAG
+    assert corr == pytest.approx(1.0, abs=1e-9)
+
+
+@pytest.mark.parametrize("window", [1, 7, 14, 21])
+def test_shift_recovered_for_any_smoothing_window(window):
+    cases = make_cases()
+    lag, _ = estimate_lag(cases, shifted_deaths(cases), window=window)
+    assert lag == TRUE_LAG
+
+
+def test_shift_recovered_inside_a_date_range():
+    cases = make_cases()
+    lag, _ = estimate_lag(
+        cases, shifted_deaths(cases), start="2020-06-01", end="2021-03-31"
+    )
+    assert lag == TRUE_LAG
+
+
+def test_shift_recovered_with_noisy_deaths():
+    cases = make_cases()
+    rng = np.random.default_rng(SEED)
+    deaths = shifted_deaths(cases) + rng.normal(0, 0.05, len(cases))
+    lag, corr = estimate_lag(cases, deaths)
+    assert lag == TRUE_LAG
+    assert corr > 0.9
+
+
+def test_cross_correlation_covers_requested_lags():
+    cases = make_cases()
+    cc = cross_correlation(cases, shifted_deaths(cases), min_lag=0, max_lag=60)
+    assert list(cc.index) == list(range(61))
+
+
+def test_constant_series_gives_no_lag():
+    cases = make_cases()
+    flat = pd.Series(0.0, index=cases.index)
+    lag, corr = estimate_lag(cases, flat)
+    assert lag is None
+    assert np.isnan(corr)
+
+
+def test_centered_smoothing_does_not_move_a_peak():
+    index = pd.date_range("2020-01-01", periods=31, freq="D")
+    spike = pd.Series(0.0, index=index)
+    spike.iloc[15] = 7.0
+    s = smooth(spike, 7)
+    # The spike is spread evenly over days 12-18, symmetric about day 15.
+    assert s.loc[index[12]:index[18]].eq(1.0).all()
+    assert s.drop(index[12:19]).fillna(0).eq(0).all()
+
+
+def test_mismatched_indexes_rejected():
+    cases = make_cases()
+    with pytest.raises(ValueError):
+        estimate_lag(cases, shifted_deaths(cases).iloc[1:])
