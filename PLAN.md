@@ -27,6 +27,11 @@ Vaccination: share fully vaccinated (only if the period starts in 2021 or later)
       estimate on log(1+x) as a sensitivity check
 - [x] Cross-validation grouped by state, so no state appears in both training and test folds
 - [x] Fixed random seed: 42
+- [x] Target: the cross-correlation lag. The Stage 2 gate comparing it with the dashboard's
+      peak-matching method failed: only 38.2% of the 489 kept counties agreed within 7 days
+      (gate required 50%), and 312 of the 489 had a single matched peak pair in the period.
+      This comparison will be reported as a limitation. The peak method is not modified
+      further.
 
 ## Stages
 1. Estimate lag targets for 5 counties; plot them; check they look sensible
