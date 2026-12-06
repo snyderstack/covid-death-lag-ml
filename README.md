@@ -1,4 +1,4 @@
-# covid-death-lag-ml
+# Is the COVID-19 Case-to-Death Delay Predictable Across U.S. Counties?
 How stable is the measured delay between a U.S. county's COVID-19 case curve and its death
 curve, and is it predictable from county characteristics? A reliability and data-quality study
 using scikit-learn. Extension of my physics senior thesis at Gettysburg College.
@@ -124,10 +124,19 @@ code and check `results/lag_targets_stage2_frozen.csv` byte for byte, run
 - `scripts/`    reproducibility helpers (replay of the frozen Stage 2 notebook)
 - `reviews/`    the independent review of the analysis
 
-## Setup
+## How to reproduce
 ```
+git clone https://github.com/snyderstack/covid-death-lag-ml.git
+cd covid-death-lag-ml
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 pytest
+jupyter nbconvert --to notebook --execute --inplace notebooks/05_reliability_and_reporting.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/06_confirmatory_models.ipynb
 ```
+Run notebook 05 before 06: 05 writes `results/lag_targets.csv`, which 06 reads. The input data
+are committed, so no download is needed. Python 3 with the pinned versions in `requirements.txt`.
+
+## License
+MIT (see `LICENSE`). The input data belong to their sources (see `data/README.md`).
