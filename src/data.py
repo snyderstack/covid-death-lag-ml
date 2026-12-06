@@ -229,3 +229,10 @@ def daily_reassigning_corrections(cumulative) -> np.ndarray:
             need -= take
             j -= 1
     return inc
+
+
+def load_cumulative(data_dir: str | Path = "data"):
+    """Raw cumulative cases and deaths (dates as rows, FIPS as columns), before
+    differencing or clipping. Used for the correction-handling sensitivity check."""
+    cases, deaths, _ = read_usafacts(data_dir)
+    return _wide_to_time_by_fips(cases), _wide_to_time_by_fips(deaths)

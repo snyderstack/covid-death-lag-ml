@@ -217,3 +217,11 @@ def test_reassigning_corrections_sums_to_net_change():
     assert inc.sum() == 25
     assert (inc >= 0).all()
     assert list(inc) == [0, 10, 10, 0, 0, 5]  # 30 removed: 20 from day 4, then 10 from day 3
+
+
+def test_load_cumulative_matches_clipped_daily_where_no_corrections():
+    from src.data import load_cumulative
+    cum_c, _ = load_cumulative(DATA_DIR)
+    _, cd = None, build_county_data(*read_usafacts(DATA_DIR))
+    f = 42001  # Adams PA: 2028 -> 2047 on 2020-12-01
+    assert cum_c.loc["2020-12-01", f] - cum_c.loc["2020-11-30", f] == 19
