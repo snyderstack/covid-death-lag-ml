@@ -187,3 +187,20 @@ def test_flag_threshold_is_more_than_10_days():
     flags = correction_flags(cd)
     assert flags.loc[1001, "neg_case_days"] == 11 and flags.loc[1001, "many_corrections"]
     assert flags.loc[1003, "neg_case_days"] == 10 and not flags.loc[1003, "many_corrections"]
+
+
+def test_neg_any_days_counts_distinct_dates_once():
+    """Review finding A7: a date with both a case and a death correction is one
+    correction date, not two."""
+    index = pd.date_range("2020-03-01", periods=5)
+    def wide_cum(vals):
+        rec = {"countyFIPS": 1001, "County Name": "A", "State": "AL", "StateFIPS": 1}
+        rec.update({d.strftime("%Y-%m-%d"): v for d, v in zip(index, vals)})
+        return pd.DataFrame([rec])
+    cases = wide_cum([10, 12, 11, 15, 14])   # negative on days 3 and 5
+    deaths = wide_cum([1, 2, 1, 3, 3])       # negative on day 3 only
+    pop = pd.DataFrame({"countyFIPS": [1001], "County Name": ["A"], "State": ["AL"],
+                        "population": [60_000]})
+    flags = correction_flags(build_county_data(cases, deaths, pop))
+    row = flags.loc[1001]
+    assert (row["neg_case_days"], row["neg_death_days"], row["neg_any_days"]) == (2, 1, 2)

@@ -184,12 +184,18 @@ def correction_flags(
 ) -> pd.DataFrame:
     """Count negative-correction days between ``start`` and ``end`` (inclusive).
 
-    Returns one row per county with ``neg_case_days``, ``neg_death_days`` and
-    ``many_corrections`` (True if either count is above ``max_days``).
+    Returns one row per county with ``neg_case_days``, ``neg_death_days``,
+    ``neg_any_days`` (distinct dates with a negative case *or* death
+    correction; a date with both counts once) and ``many_corrections`` (True
+    if the case or the death count is above ``max_days``).
     """
-    cases = data.negative_cases.loc[start:end].sum().astype(int)
-    deaths = data.negative_deaths.loc[start:end].sum().astype(int)
-    out = pd.DataFrame({"neg_case_days": cases, "neg_death_days": deaths})
+    neg_c = data.negative_cases.loc[start:end]
+    neg_d = data.negative_deaths.loc[start:end]
+    cases = neg_c.sum().astype(int)
+    deaths = neg_d.sum().astype(int)
+    any_day = (neg_c | neg_d).sum().astype(int)
+    out = pd.DataFrame({"neg_case_days": cases, "neg_death_days": deaths,
+                        "neg_any_days": any_day})
     out["many_corrections"] = (cases > max_days) | (deaths > max_days)
     out.index.name = "fips"
     return out
