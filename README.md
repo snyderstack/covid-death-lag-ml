@@ -24,8 +24,8 @@ counties without a peak-method lag either count as disagreeing or are left out, 
 
 | Comparison (final rules) | Agree within 7 days / compared | Share | Correlation |
 |---|---|---|---|
-| Peak matching vs. cross-correlation, all kept counties | 256 / 677 | 37.8% | 0.44 (614 with both) |
-| Peak matching vs. cross-correlation, counties with a peak lag | 256 / 614 | 41.7% | 0.44 |
+| Peak matching vs. cross-correlation, all kept counties | 256 / 677 | 37.8% | 0.44 (615 with both) |
+| Peak matching vs. cross-correlation, counties with a peak lag | 256 / 615 | 41.6% | 0.44 |
 | First half vs. second half of the period (kept counties) | 178 / 518 | 34.4% | 0.17 |
 | Summer 2020 wave vs. winter 2020–21 wave (874 quality-eligible counties) | 125 / 358 | 34.9% | 0.13 |
 
@@ -54,8 +54,9 @@ with no association as well as a moderate one. Whether state reporting practice 
 clustering isn't established here.
 
 **3. No model predicted the lag better than the average.** Six county features (share aged 65+,
-poverty, log population density, non-federal patient-care primary care physicians per 100k,
-uninsured rate under 65, hospital beds per 100k). 5-fold cross-validation grouped by state, so
+poverty, log population density, non-federal patient-care primary care physicians per 100k
+excluding hospital residents and physicians aged 75+, uninsured rate under 65, hospital beds per
+100k; AHRF 2020 values). 5-fold cross-validation grouped by state, so
 each model is scored only on states it never saw:
 
 | Model | R² (pooled out of fold) | MAE (days) | Folds with lower MAE than the mean |
@@ -75,8 +76,10 @@ unrelated to the true delay (see caveats).
   measurement error.
 - *Selection of usable lags.* The sub-period rows use only counties whose lags passed the usable
   rules in both parts, a selected group. Without that filter, 227 of 873 counties with two
-  defined wave lags agree within 7 days (26.0%, r = 0.05). Stricter cutoffs raise agreement but
-  shrink the group (44.2% of 120 at correlation ≥ 0.7). None reaches 50%.
+  defined wave lags agree within 7 days (26.0%, r = 0.045). Stricter cutoffs raise agreement but
+  shrink the group: none of the tested cutoffs from 0.4 through 0.7 reached 50% (44.2% of 120 at
+  correlation ≥ 0.7). At 0.85, 12 of only 18 counties agree, which illustrates selection and
+  leaves the prespecified gate (r ≥ 0.5) unchanged.
 - *Handling of negative corrections.* The main analysis sets downward revisions to zero.
   Taking each revision out of the most recent earlier increases instead changes 67 of the 677
   main-period lags, 22 by more than a week (e.g., Wood County, WV: 21 → 52 days). Neither
@@ -92,10 +95,20 @@ unrelated to the true delay (see caveats).
   geography, and demographics. Case dates are report dates, and death dates follow different
   conventions by state. None of this has been checked against documented reporting practice.
 
-Details: `notebooks/05_reliability_and_reporting.ipynb` (agreement table, sensitivity checks,
-state variance, reporting signals), `notebooks/06_confirmatory_models.ipynb` (models),
-`notebooks/02_lag_targets_all.ipynb` (frozen record of the two historical gates),
-`reviews/independent_review.md`, and `HANDOFF.md`.
+**Data handling.** Populations for rates and the 50,000-resident cutoff are the USAFacts **2019**
+estimates (identical to the AHRF 2019 estimates for all 3,142 counties). The USAFacts files skip
+14 dates in 2023. The daily calendar is completed with zero new reports on those dates, which
+affects only full-series steps such as the peak method (see `data/README.md`). Results are saved
+at full precision.
+
+**Reproducing.** `notebooks/05_reliability_and_reporting.ipynb` (agreement table, sensitivity
+checks, state variance, reporting signals) writes `results/lag_targets.csv` and the other
+current tables. `notebooks/06_confirmatory_models.ipynb` (models) checks that table against the
+eligible counties before using it. `notebooks/02_lag_targets_all.ipynb` is a frozen record of the
+two historical gates and must not be run on the current code. To replay it with its original
+code and check `results/lag_targets_stage2_frozen.csv` byte for byte, run
+`bash scripts/replay_stage2_frozen.sh` (about 3 minutes; needs the full git history). See also
+`reviews/independent_review.md` and `HANDOFF.md`.
 
 ## Future work
 - Compare the state pattern in lags with documented state death-reporting practices (e.g., date
@@ -108,6 +121,8 @@ state variance, reporting signals), `notebooks/06_confirmatory_models.ipynb` (mo
 - `tests/`      checks that the pipeline must pass
 - `results/`    saved outputs, each tagged with the commit that produced it
 - `prompts/`    the instructions given to each AI agent
+- `scripts/`    reproducibility helpers (replay of the frozen Stage 2 notebook)
+- `reviews/`    the independent review of the analysis
 
 ## Setup
 ```
