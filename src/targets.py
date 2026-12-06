@@ -33,6 +33,13 @@ AGREEMENT_DAYS = 7
 GAP_MIN_DAYS = 60
 GAP_MIN_CASES = 500
 
+# PLAN.md: whole states excluded for a known reporting break inside the analysis window.
+EXCLUDED_STATES = {
+    "FL": ("Florida stopped reporting COVID-19 deaths by county in early June 2021; in the "
+           "USAFacts file no Florida county records a death after 2021-06-03, inside the "
+           "analysis window (deaths read to 2021-07-30)."),
+}
+
 def analysis_window(start=PERIOD_START, end=PERIOD_END, max_lag=MAX_LAG):
     """Death dates used by the lag estimate for case days [start, end]:
     ``start`` to ``end + max_lag``. (Negative lags also read up to 14 days of
@@ -89,7 +96,7 @@ def build_lag_targets(data: CountyData, start=PERIOD_START, end=PERIOD_END,
     xcorr_lag_w14, xcorr_r_w14, xcorr_lag_log, xcorr_r_log, peak_lag,
     peak_pairs, neg_case_days, neg_death_days, many_corrections, deaths_gap,
     longest_zero_death_run, cases_in_gap, low_correlation, lag_at_edge,
-    keep.
+    state_excluded, keep.
     """
     counties = data.counties[data.counties["population"] >= min_population]
     win_start, win_end = analysis_window(start, end)
@@ -117,7 +124,9 @@ def build_lag_targets(data: CountyData, start=PERIOD_START, end=PERIOD_END,
     out = pd.DataFrame(rows).set_index("fips").join(flags)
     out["low_correlation"] = ~(out["xcorr_r"] >= MIN_CORRELATION)  # NaN r counts as low
     out["lag_at_edge"] = lag_at_edge(out["xcorr_lag"])
-    out["keep"] = ~out["deaths_gap"] & ~out["low_correlation"] & ~out["lag_at_edge"]
+    out["state_excluded"] = out["state"].isin(list(EXCLUDED_STATES))
+    out["keep"] = (~out["deaths_gap"] & ~out["low_correlation"] & ~out["lag_at_edge"]
+                   & ~out["state_excluded"])
     for col in ["xcorr_lag", "xcorr_lag_w14", "xcorr_lag_log"]:
         out[col] = out[col].astype("Int64")
     return out

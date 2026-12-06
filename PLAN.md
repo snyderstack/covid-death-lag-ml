@@ -44,6 +44,8 @@ Vaccination: share fully vaccinated (only if the period starts in 2021 or later)
       sensitivity check
 - [x] Deaths "stop or go flat" (county excluded): 60 or more consecutive days of zero new deaths
       during which the county reported at least 500 cases, within the analysis window
+- [x] Florida excluded entirely: county death reporting stopped in early June 2021 (no Florida
+      county death after 2021-06-03 in the data), inside the analysis window
 - [x] Cross-validation grouped by state, so no state appears in both training and test folds
 - [x] Fixed random seed: 42
 - [x] Target: the cross-correlation lag. The Stage 2 gate comparing it with the dashboard's

@@ -136,6 +136,7 @@ def test_lag_targets_file_has_one_row_per_eligible_county(data):
     assert (kept["xcorr_r"] >= 0.5).all()
     assert not kept["deaths_gap"].any()
     assert ((kept["xcorr_lag"] > 0) & (kept["xcorr_lag"] < 60)).all()
+    assert not (kept["state"] == "FL").any()
 
 
 # ---------------------------------------------------------------- Step B2: lag edges
@@ -211,3 +212,23 @@ def test_split_half_summary_and_reliability_ceiling():
     r = np.corrcoef([10, 20, 30, 40], [12, 18, 45, 41])[0, 1]
     assert s["corr_halves"] == pytest.approx(r)
     assert s["reliability"] == pytest.approx(2 * r / (1 + r))
+
+
+# ---------------------------------------------------------------- Step E: Florida
+
+
+def test_florida_counties_are_excluded_and_others_are_not(data):
+    """Run the real pipeline on two Florida and two non-Florida counties."""
+    from src.data import CountyData
+    from src.targets import EXCLUDED_STATES, build_lag_targets
+    assert "FL" in EXCLUDED_STATES
+    pick = [data.fips("Miami-Dade", "FL"), data.fips("Orange", "FL"),
+            data.fips("Maricopa", "AZ"), data.fips("Adams", "PA")]
+    sub = CountyData(data.cases_per100k[pick], data.deaths_per100k[pick],
+                     data.counties.loc[pick], data.negative_cases[pick],
+                     data.negative_deaths[pick])
+    t = build_lag_targets(sub)
+    assert t.loc[pick[:2], "state_excluded"].all()
+    assert not t.loc[pick[:2], "keep"].any()
+    assert not t.loc[pick[2:], "state_excluded"].any()
+    assert t.loc[pick[2:], "keep"].all()  # both pass every other rule
