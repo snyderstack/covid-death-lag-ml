@@ -415,3 +415,109 @@ Template:
   touched main.
 - Suggested next step: review the README Results section, then start the write-up (stage 7 in
   PLAN.md).
+
+## 2026-12-06, Claude Opus 5.5 (Claude Code), builder (review fixes, branch `review-fixes`)
+- Source: independent review of `stage2-4` at `1e234d6`, copied to
+  `reviews/independent_review.md` (it wasn't in the repo when this session started; Caden
+  supplied it from Downloads).
+- **Reproduction (before any change).** I reproduced every finding in sections A and B with my
+  own scripts:
+  - **A1–A9:** all reproduced with the review's numbers. A1: 496 of 518 full-period lags
+    differ from the half-average, and Autauga has halves 52/30 and full 51. A2: 187/489,
+    187/436, 269/643, 256/614, 190/545, 178/518, 125/358. A3: state-means ρ 0.2288, CI −0.042
+    to 0.474; 31 groups r = 0.342, Fisher CI −0.014 to 0.621; deviations r = 0.057. A4: 6–57
+    and 8–57. A5: Garland, AR integer split 2020-12-23. A6: exact integer ties for Humboldt
+    48/49 and Livingston 30/31. A7: 98 county-days in 67 counties; ρ 0.273350 / 0.002140. A8:
+    227/873 = 26.0%, r = 0.045; cutoffs 0.4 → 32.1% (464), 0.7 → 44.2% (120). A9: St. Clair
+    288/77 days; Mercer 64.5%; Forsyth 1.009/5.493; Collin 0.913/0.902/0.935; Cameron
+    deaths 07-21, cases 08-01.
+  - **B2–B9:** reproduced. B2: Harrison 491 vs. 322, and with my own reassignment code 67 of
+    677 lags changed, 22 by more than 7 days, Wood WV 21 → 52, Harrison r 0.523 → 0.461. B3:
+    the 500-case case is not flagged. B4: constant series gives r = 0 at a defined lag;
+    reliability was forced to 0. B5: commit stamps predate the notebooks, and 02 overwrote
+    the target. B6: index dropped. B7: by inspection. B8: linear regression lost in 100/100
+    shuffled splits. B9: the gate thresholds first appear in the same commit as their
+    results.
+  - **B1:** reproduced in substance: 14 missing dates in 2023, actual death support
+    2020-05-15 to 2021-08-02. My missing-value fixture gave 9, 9, 8 pairs at lags 0, 1, 2
+    rather than the review's 7, 8, 8 (different fixture details), but it shows the same
+    defect: unequal overlap when a value is missing.
+  - **None was unreproducible**, so none was skipped.
+- What I changed (one commit per fix; branch `review-fixes`, not merged):
+  1. **Reliability claims removed** (README, notebooks 05 and 06, PLAN.md; notebook 02's frozen
+     note withdraws them). `pair_agreement` no longer returns a Spearman–Brown "reliability".
+     Replacement wording: sub-period lags agree poorly, so the lag is not stable across
+     sub-periods; this does not quantify noise in the full-period target, and real changes in
+     delay could contribute.
+  2. **README:** one agreement table under the final rules with numerators and denominators,
+     plus the historical gate numbers labeled as such. The sentence that contradicted the
+     peak footnote is gone.
+  3. **State-pattern conclusions softened** in notebooks 05 and 06 (their final cells; the
+     rebuild moved notebook 05's conclusion from cell 19 to cell 28). Added the 49-state-means
+     correlation with a bootstrap CI.
+  4. **Split date** uses whole-number cumulative counts. **Tie rule:** correlations within 1e-10
+     of the maximum are tied and the earliest lag wins. **Gap threshold** compares whole-number
+     cases. Tests: exact-half date at population 50,006, the Garland fixture, a tie helper,
+     both real tie fixtures at three scales, and 499/500/501 cases. The old threshold test
+     used fractional daily cases and was rewritten with whole numbers.
+  5. **State median range** recomputed (6–57; 8–57 for ≥ 3 counties). **Distinct correction
+     dates** (`neg_any_days`), with a test.
+  6. **Limitations** added: unfiltered agreement (227/873 = 26.0%) with a threshold ladder, and
+     correction-handling sensitivity (67/677 lags change, 22 by > 7 days). Both are computed
+     in notebook 05 (new helpers `daily_reassigning_corrections`, `load_cumulative`, tested).
+  7. **Notebook 02** now writes `results/lag_targets_stage2_frozen.csv` (added, byte-identical
+     to its output at `5457076`); its outputs were not re-run. **Notebook 06** runs
+     `validate_target_table` (columns, unique FIPS, current keep rule, no excluded state,
+     kept-lag ranges) before using the target. Tested against the frozen table and a
+     tampered current table.
+  8. **requirements.txt pinned** to the tested versions (no installs). Smoothing docstring
+     corrected (7/6 NaN days for a 14-day window, with a test). PCP label corrected; the
+     review's "excludes ages 75+" is noted as unverified here, since the AHRF dictionary isn't
+     in the repo.
+- **Every number that changed:**
+  - `results/lag_targets.csv`:
+    - Garland County, AR (05051): split_date 2020-12-24 → 2020-12-23, r_h1 0.7209 → 0.7211,
+      r_h2 0.8612 → 0.8593 (lags still 24 and 6).
+    - Humboldt, CA (06023) lag_summer 49 → 48; Livingston, LA (22063) 31 → 30.
+    - New column neg_any_days.
+    - No keep, usable, gap, or main-period lag value changed. 677 kept, 81 gap flags.
+  - **Wave agreement:** r 0.129003 → 0.129123 (primary); 0.136053 → 0.136182 (kept cohort).
+    Agreement unchanged at 125/358 and 119/334.
+  - **Correction signal** (distinct dates instead of summed counts): across counties ρ
+    0.268245 → 0.273350 (CI upper 0.38 → 0.39); within states 0.003306 → 0.002140.
+    **New:** state-means ρ 0.236 (CI −0.03 to 0.48) on 49 states. (The review's 0.2288 used
+    the summed counts; reproduced exactly with those.)
+  - **README numbers:**
+    - State median range "8–10 to 37–41" → "6–57 (8–57 for ≥ 3 counties)".
+    - Agreement table now under the final rules: split halves 178/518 = 34.4% (was the
+      historical 34.9% of 545) and peak matching 256/677 = 37.8% and 256/614 = 41.7% (was the
+      historical 38.2% of 489). Historical gates are listed separately.
+    - Removed: reliability 0.30/0.23, "≈ 70% noise", and the R² ceiling row.
+    - Added: 26.0% unfiltered agreement, 67/22 correction sensitivity, 122–288-day halves.
+  - **Model results:** unchanged (metrics and features identical). The ceiling columns were
+    removed from `results/model_results.csv`.
+  - **New results files:** `results/agreement.csv`, `results/lag_targets_stage2_frozen.csv`.
+- Test results (`pytest`, 2026-12-06): **87 passed, 0 failed** in about 80 s (test_data 13,
+  test_lags 27, test_models 10, test_targets 31, test_variance 6).
+- **Reproduced but not fixed** (outside the eight requested fixes; open for Caden):
+  - **B1:** dates aren't checked for continuity, and lag shifts are by row. The main, split
+    and wave windows have complete daily data, so no reported number is affected, but
+    full-series uses (the peak method) see the 2023 gaps.
+  - **B4:** a constant non-zero series can return r = 0 at a defined lag (floating-point
+    standard deviation), and `usable_lag` checks against the default 60 even if a smaller
+    maximum lag is searched.
+  - **B6:** `run_nested_cv` returns predictions indexed by position, not FIPS.
+  - **B7:** several tests check weaker properties than their names suggest.
+  - **B8:** the 100-split linear-regression check isn't in notebook 06.
+  - **B9:** the repository can't prove when the first two gate thresholds were set.
+  - **Section C:** binned plot uses `rank(method="first")`; the 14-day and log sensitivity
+    denominators differ from the dual-usable rule; the feature builder doesn't reject zero
+    populations or densities; the USAFacts 2019 population vintage (21 counties would cross
+    the 50,000 cutoff with 2020 census counts).
+- Note on process: two of my commits on this branch initially went in wrong (a test with a
+  wrong expected value, and a commit missing its notebook change). Both were corrected by
+  amending before anything was pushed.
+- Open questions for Caden:
+  1. Fix the reproduced-but-unrequested items above (B1, B4, B6, B7, C), or record them as
+     known limitations?
+  2. Merge `review-fixes` into `stage2-4` (and later main)? Not done, per instructions.
